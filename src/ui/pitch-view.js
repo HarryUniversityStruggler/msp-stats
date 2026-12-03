@@ -1,0 +1,119 @@
+// Draws the pitch and markers as SVG. Everything is in metres.
+// Markings are drawn in normalised coords inside a group whose transform
+// handles which way we're attacking; text is placed outside the group
+// so it never appears mirrored.
+
+import { CONFIG, longStartM } from '../config.js';
+import { fromView, toView, ZONE_DEPTHS, ZONE_WIDTHS } from '../pitch.js';
+import { kickoutWeWon, outcomeDef } from '../events.js';
+
+const NS = 'http://www.w3.org/2000/svg';
+const M = 4; // margin around the pitch, metres
+
+function el(tag, attrs = {}, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  parent?.appendChild(e);
+  return e;
+}
+
+function transformFor(dir, cfg) {
+  const { lengthM: L, widthM: W } = cfg.PITCH;
+  return dir === 'right' ? 'matrix(0,1,1,0,0,0)' : `matrix(0,-1,-1,0,${L},${W})`;
+}
+
+function markings(g, cfg) {
+  const { lengthM: L, widthM: W } = cfg.PITCH;
+  const line = (y, cls = 'line') => el('line', { x1: 0, y1: y, x2: W, y2: y, class: cls }, g);
+  el('rect', { x: 0, y: 0, width: W, height: L, class: 'turf' }, g);
+  for (const d of [13, 20, 45, 65]) { line(d); line(L - d); }
+  line(L / 2);
+  for (const [gy, s] of [[0, 1], [L, -1]]) {
+    el('rect', { x: W / 2 - 9.5, y: s > 0 ? gy : gy - 13, width: 19, height: 13, class: 'line' }, g);
+    el('rect', { x: W / 2 - 7, y: s > 0 ? gy : gy - 4.5, width: 14, height: 4.5, class: 'line' }, g);
+    el('line', { x1: W / 2 - 3.25, y1: gy - s * 1.5, x2: W / 2 + 3.25, y2: gy - s * 1.5, class: 'goal' }, g);
+    // 20 m arc (radius 13) and the 2-point arc
+    const dY = gy + s * 20;
+    el('path', { d: `M ${W / 2 - 13} ${dY} A 13 13 0 0 ${s > 0 ? 0 : 1} ${W / 2 + 13} ${dY}`, class: 'line' }, g);
+    const r = cfg.TWO_POINT_ARC_M;
+    el('path', { d: `M ${W / 2 - r} ${gy} A ${r} ${r} 0 0 ${s > 0 ? 0 : 1} ${W / 2 + r} ${gy}`, class: 'arc', 'clip-path': 'url(#pitch-clip)' }, g);
+  }
+  el('rect', { x: 0, y: 0, width: W, height: L, class: 'line' }, g);
+  // Attack start line (provisional: our 45)
+  line(cfg.ATTACK_START_LINE_M, 'attack-line');
+}
+
+export function createPitch(container, { onTap }) {
+  const cfg = CONFIG;
+  const { lengthM: L, widthM: W } = cfg.PITCH;
+  const svg = el('svg', { viewBox: `${-M} ${-M} ${L + 2 * M} ${W + 2 * M}`, class: 'pitch', role: 'img', 'aria-label': 'Pitch. Tap to place.' });
+  const defs = el('defs', {}, svg);
+  el('rect', { x: 0, y: 0, width: W, height: L }, el('clipPath', { id: 'pitch-clip' }, defs));
+  const field = el('g', {}, svg);
+  markings(field, cfg);
+  const zoneLines = el('g', { class: 'zones' }, field);
+  const marks = el('g', {}, field);
+  const labels = el('g', {}, svg);
+  container.appendChild(svg);
+  let dir = 'right';
+
+  svg.addEventListener('pointerdown', (e) => {
+    const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    if (pt.x < -1 || pt.x > L + 1 || pt.y < -1 || pt.y > W + 1) return;
+    onTap(fromView(pt.x, pt.y, dir, cfg));
+  });
+
+  function label(x, y, text, cls) {
+    const { vx, vy } = toView(x, y, dir, cfg);
+    const t = el('text', { x: vx, y: vy, class: cls }, labels);
+    t.textContent = text;
+  }
+
+  // view: { dir, mode: 'attack'|'kickout', shots, kickouts, koTeam, koZones, pending }
+  function render(view) {
+    dir = view.dir;
+    field.setAttribute('transform', transformFor(dir, cfg));
+    marks.replaceChildren();
+    labels.replaceChildren();
+    zoneLines.replaceChildren();
+
+    if (view.mode === 'attack') {
+      for (const s of view.shots) {
+        if (s.x == null) continue;
+        const big = s.outcome === 'goal' || s.outcome === 'two_point';
+        const r = big ? 2.1 : 1.5;
+        el('circle', { cx: s.x, cy: s.y, r, class: s.scored ? 'shot-score' : 'shot-miss' }, marks);
+        if (big) el('circle', { cx: s.x, cy: s.y, r: r + 1.1, class: s.scored ? 'shot-ring' : 'shot-ring miss' }, marks);
+      }
+    } else {
+      // Kickout zones: thirds across the pitch, depth lines from the kicking goal.
+      const team = view.koTeam;
+      const fromGoal = (d) => (team === 'ours' ? d : L - d);
+      const depthEdges = [0, cfg.KICKOUT.midStartM, longStartM(cfg), L];
+      for (const d of [cfg.KICKOUT.midStartM, longStartM(cfg)]) el('line', { x1: 0, y1: fromGoal(d), x2: W, y2: fromGoal(d), class: 'zone-line' }, zoneLines);
+      for (const f of [1 / 3, 2 / 3]) el('line', { x1: W * f, y1: 0, x2: W * f, y2: L, class: 'zone-line' }, zoneLines);
+      for (const k of view.kickouts) {
+        if (k.x == null) continue;
+        const won = kickoutWeWon(k);
+        const clean = outcomeDef('kickout', k.outcome).contest === 'clean';
+        el('circle', { cx: k.x, cy: k.y, r: 1.6, class: `ko ${won ? 'won' : 'lost'} ${clean ? 'clean' : 'break'}` }, marks);
+      }
+      ZONE_DEPTHS.forEach((depth, di) => ZONE_WIDTHS.forEach((width, wi) => {
+        const z = view.koZones[`${depth}-${width}`];
+        if (!z?.total) return;
+        const mid = (depthEdges[di] + depthEdges[di + 1]) / 2;
+        const acrossFrac = (wi + 0.5) / 3;
+        const x = team === 'ours' ? W * acrossFrac : W * (1 - acrossFrac);
+        label(x, fromGoal(mid), `${z.weWon}/${z.total}`, 'zone-count');
+      }));
+    }
+
+    if (view.pending) {
+      const { x, y } = view.pending;
+      el('circle', { cx: x, cy: y, r: 2.4, class: 'pending' }, marks);
+      el('path', { d: `M ${x - 3.5} ${y} H ${x + 3.5} M ${x} ${y - 3.5} V ${y + 3.5}`, class: 'pending-cross' }, marks);
+    }
+  }
+
+  return { render };
+}

@@ -1,0 +1,40 @@
+// Scoreboard, rebuilt from the event log every time.
+
+import { CONFIG } from '../config.js';
+import { activeEvents } from '../log.js';
+import { outcomeDef } from '../events.js';
+
+function tally(entries, cfg) {
+  let goals = 0;
+  let points = 0; // GAA style: 2-pointers count as 2 in the points column
+  for (const { kind, n } of entries) {
+    if (kind === 'goal') goals += n;
+    else points += n * cfg.SCORE_VALUES[kind];
+  }
+  return { goals, points, total: goals * cfg.SCORE_VALUES.goal + points };
+}
+
+export function ourScore(log, cfg = CONFIG) {
+  const entries = activeEvents(log)
+    .filter((ev) => ev.type === 'attack')
+    .map((ev) => outcomeDef('attack', ev.outcome).score)
+    .filter(Boolean)
+    .map((kind) => ({ kind, n: 1 }));
+  return tally(entries, cfg);
+}
+
+export function oppScore(log, cfg = CONFIG) {
+  const entries = activeEvents(log)
+    .filter((ev) => ev.type === 'opp_score')
+    .map((ev) => ({ kind: ev.outcome, n: ev.delta }));
+  const s = tally(entries, cfg);
+  // The − buttons can't take a score below zero.
+  const goals = Math.max(0, s.goals);
+  const points = Math.max(0, s.points);
+  return { goals, points, total: goals * cfg.SCORE_VALUES.goal + points };
+}
+
+// "1-08 (11)"
+export function formatScore(s) {
+  return `${s.goals}-${String(s.points).padStart(2, '0')} (${s.total})`;
+}

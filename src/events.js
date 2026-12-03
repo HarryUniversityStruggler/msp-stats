@@ -1,0 +1,119 @@
+// Every kind of event the app can log is defined here, in one file.
+// To add an outcome (e.g. "saved"), add one line to the right list.
+
+export const EVENT_TYPES = Object.freeze({
+  // One attack ends with exactly one of these outcomes.
+  attack: {
+    label: 'Attack',
+    module: 'attacks',
+    outcomes: {
+      point: { label: 'Point', short: 'PT', shot: true, score: 'point' },
+      two_point: { label: '2-pointer', short: '2PT', shot: true, score: 'two_point' },
+      goal: { label: 'Goal', short: 'GOAL', shot: true, score: 'goal' },
+      wide: { label: 'Wide', short: 'WIDE', shot: true },
+      short: { label: 'Dropped short', short: 'SHORT', shot: true },
+      blocked: { label: 'Blocked', short: 'BLK', shot: true },
+      turnover: { label: 'Turnover', short: 'T/O', shot: false },
+    },
+  },
+
+  // Outcome is from the KICKING team's point of view (as in the spec).
+  // team: 'ours' = our kickout, 'theirs' = their kickout.
+  kickout: {
+    label: 'Kickout',
+    module: 'kickouts',
+    outcomes: {
+      won_clean: { label: 'Won clean', short: 'WON C', won: true, contest: 'clean' },
+      won_break: { label: 'Won break', short: 'WON B', won: true, contest: 'break' },
+      lost_clean: { label: 'Lost clean', short: 'LOST C', won: false, contest: 'clean' },
+      lost_break: { label: 'Lost break', short: 'LOST B', won: false, contest: 'break' },
+    },
+  },
+
+  // Opposition score, from the simple +/- buttons. delta is +1 or -1.
+  opp_score: {
+    label: 'Opposition score',
+    module: 'score',
+    outcomes: {
+      goal: { label: 'Goal', short: 'G', score: 'goal' },
+      point: { label: 'Point', short: 'P', score: 'point' },
+      two_point: { label: '2-pointer', short: '2P', score: 'two_point' },
+    },
+  },
+});
+
+export const TEAMS = ['ours', 'theirs'];
+
+export function outcomeDef(type, outcome) {
+  return EVENT_TYPES[type]?.outcomes[outcome] ?? null;
+}
+
+export function isShot(ev) {
+  return ev.type === 'attack' && !!outcomeDef('attack', ev.outcome)?.shot;
+}
+
+export function isScore(ev) {
+  return ev.type === 'attack' && !!outcomeDef('attack', ev.outcome)?.score;
+}
+
+// Kickout outcome from OUR point of view: did we end up with the ball?
+export function kickoutWeWon(ev) {
+  const won = outcomeDef('kickout', ev.outcome).won;
+  return ev.team === 'ours' ? won : !won;
+}
+
+// Turn "we won / they won" (what the logger sees) into the stored outcome.
+export function kickoutOutcome(team, weWon, contest) {
+  const kickerWon = team === 'ours' ? weWon : !weWon;
+  return `${kickerWon ? 'won' : 'lost'}_${contest}`;
+}
+
+// Build a new event. Throws if the type or outcome is unknown,
+// so a typo can never reach the stored log.
+export function createEvent(fields, ctx) {
+  const { type, outcome } = fields;
+  if (!EVENT_TYPES[type]) throw new Error(`Unknown event type: ${type}`);
+  if (!outcomeDef(type, outcome)) throw new Error(`Unknown outcome for ${type}: ${outcome}`);
+  if (type === 'kickout' && !TEAMS.includes(fields.team)) throw new Error('Kickout needs team ours/theirs');
+  return {
+    id: ctx.id,
+    matchId: ctx.matchId,
+    loggerId: ctx.loggerId ?? 'A',
+    seq: ctx.seq,
+    half: ctx.half,
+    timeMs: ctx.timeMs,
+    createdAt: ctx.now,
+    type,
+    outcome,
+    team: fields.team ?? 'ours',
+    player: fields.player ?? null,
+    x: fields.x ?? null,
+    y: fields.y ?? null,
+    fromFree: !!fields.fromFree,
+    delta: type === 'opp_score' ? (fields.delta ?? 1) : null,
+    deleted: false,
+  };
+}
+
+// Details the end-of-half check should ask about. Flags only, never blocks.
+export function missingDetails(ev, tracked = {}) {
+  const missing = [];
+  if (ev.deleted) return missing;
+  if (ev.type === 'attack') {
+    if (isShot(ev)) {
+      if (ev.x == null) missing.push('spot on pitch');
+      if (ev.player == null) missing.push('player');
+    } else if (tracked.player_on_attacks !== false && ev.player == null) {
+      missing.push('player');
+    }
+  }
+  if (ev.type === 'kickout' && ev.x == null) missing.push('spot on pitch');
+  return missing;
+}
+
+export function describe(ev) {
+  const def = outcomeDef(ev.type, ev.outcome);
+  if (ev.type === 'kickout') return `${ev.team === 'ours' ? 'Our' : 'Their'} KO: ${def.label.toLowerCase()}`;
+  if (ev.type === 'opp_score') return `Opp ${def.label.toLowerCase()} ${ev.delta > 0 ? '+' : '−'}`;
+  return `${def.label}${ev.fromFree ? ' (free)' : ''}`;
+}

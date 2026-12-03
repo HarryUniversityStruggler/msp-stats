@@ -1,0 +1,55 @@
+// All values that are likely to change live here, in one place.
+// Change a number here and the whole app (and the tests) follow it.
+
+export const CONFIG = Object.freeze({
+  // Bump this whenever the CSV columns or their meaning change,
+  // so the laptop script knows how to read older match files.
+  DATA_FORMAT_VERSION: 1,
+
+  // Pitch size in metres. Real pitches vary (130-145 x 80-90).
+  PITCH: Object.freeze({ lengthM: 140, widthM: 85 }),
+
+  // Match timing
+  HALF_LENGTH_MIN: 35,
+  EXTRA_TIME_HALF_MIN: 10,
+  SIN_BIN_MIN: 10, // not used until cards are added
+
+  // Score values
+  SCORE_VALUES: Object.freeze({ point: 1, two_point: 2, goal: 3 }),
+
+  // An attack starts when we cross this line, measured from OUR goal.
+  // PROVISIONAL: our 45. JJ to confirm.
+  ATTACK_START_LINE_M: 45,
+
+  // 2-point arc radius, measured from the centre of the goal.
+  TWO_POINT_ARC_M: 40,
+
+  // Kickout zones, measured from the KICKING team's goal line.
+  // short: up to midStartM, mid: midStartM to longStartM, long: beyond.
+  // longStartM null means "halfway". PROVISIONAL, to confirm later.
+  KICKOUT: Object.freeze({ midStartM: 45, longStartM: null }),
+
+  // Recent-event squircles: how long the undo/edit window lasts.
+  UNDO_WINDOW_MS: 5000,
+  RECENT_MAX: 3,
+
+  // Player number buttons
+  PLAYER_NUMBERS: Object.freeze({ starters: 15, max: 30 }),
+
+  // Stat modules, matching the pre-match toggles.
+  // locked: always on. default: starting value of the toggle.
+  // available: false means not built yet (greyed out on the setup screen).
+  STAT_MODULES: Object.freeze([
+    { id: 'attacks', label: 'Attacks + outcomes', locked: true, default: true, available: true },
+    { id: 'shots', label: 'Shots + shot map', locked: true, default: true, available: true },
+    { id: 'kickouts_ours', label: 'Kickouts (ours)', locked: false, default: true, available: true },
+    { id: 'kickouts_theirs', label: 'Kickouts (theirs)', locked: false, default: true, available: true },
+    { id: 'player_on_attacks', label: 'Player on every attack outcome', locked: false, default: true, available: true },
+    { id: 'turnovers', label: 'Turnovers', locked: false, default: false, available: false },
+  ]),
+});
+
+// Distance from the kicking goal where the long zone starts.
+export function longStartM(cfg = CONFIG) {
+  return cfg.KICKOUT.longStartM ?? cfg.PITCH.lengthM / 2;
+}

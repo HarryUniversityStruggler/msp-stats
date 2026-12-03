@@ -1,0 +1,60 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { CONFIG } from '../src/config.js';
+import { beyondTwoPointArc, fromView, kickoutZone, toView } from '../src/pitch.js';
+import { elapsedMs, formatClock, newClock, nextHalf, nudge, start, stop } from '../src/clock.js';
+import { CSV_COLUMNS, eventsToCsv } from '../src/csv.js';
+import { makeLog } from './helpers.js';
+
+const { lengthM: L, widthM: W } = CONFIG.PITCH;
+
+test('screen taps convert to normalised metres in both directions', () => {
+  for (const dir of ['right', 'left']) {
+    const { vx, vy } = toView(20, 100, dir);
+    assert.deepEqual(fromView(vx, vy, dir), { x: 20, y: 100 });
+  }
+  // Attacking left, a tap near the left end is near THEIR goal
+  assert.ok(fromView(5, W / 2, 'left').y > L - 10);
+});
+
+test('2-point arc is 40 m from the centre of their goal', () => {
+  assert.equal(beyondTwoPointArc(W / 2, L - 39), false);
+  assert.equal(beyondTwoPointArc(W / 2, L - 41), true);
+});
+
+test('kickout zone lines come from config (long = past halfway)', () => {
+  assert.equal(kickoutZone(40, 44, 'ours').depth, 'short');
+  assert.equal(kickoutZone(40, 46, 'ours').depth, 'mid');
+  assert.equal(kickoutZone(40, L / 2 + 1, 'ours').depth, 'long');
+  const cfg = { ...CONFIG, KICKOUT: { midStartM: 40, longStartM: 60 } };
+  assert.equal(kickoutZone(40, 61, 'ours', cfg).depth, 'long');
+  assert.equal(kickoutZone(null, null, 'ours'), null);
+});
+
+test('clock keeps time from timestamps, with nudges and halves', () => {
+  let c = start(newClock(), 1000);
+  assert.equal(elapsedMs(c, 61000), 60000);
+  c = stop(c, 61000);
+  assert.equal(elapsedMs(c, 999999), 60000); // paused
+  c = nudge(c, 60000, 0);
+  assert.equal(elapsedMs(c, 0), 120000);
+  c = nudge(start(c, 0), -180000, 0);
+  assert.equal(elapsedMs(c, 0), 0); // never negative
+  assert.equal(nextHalf(c).half, 2);
+  assert.equal(formatClock(23 * 60000 + 15000, 1), '23:15');
+  assert.equal(formatClock(37 * 60000, 1), '35:00 +2:00');
+});
+
+test('CSV has one row per event with derived attack numbers', () => {
+  const { log, mk } = makeLog();
+  mk('attack', 'point', { player: 14, x: 40.26, y: 120 });
+  mk('kickout', 'won_clean', { team: 'ours', x: 10, y: 30 });
+  const lines = eventsToCsv(log).trim().split('\n');
+  assert.equal(lines[0], CSV_COLUMNS.join(','));
+  assert.equal(lines.length, 3);
+  const row = Object.fromEntries(CSV_COLUMNS.map((c, i) => [c, lines[1].split(',')[i]]));
+  assert.equal(row.attack_no, '1');
+  assert.equal(row.x, '40.3');
+  assert.equal(row.data_format_version, String(CONFIG.DATA_FORMAT_VERSION));
+  assert.ok(lines[2].includes('short,left'));
+});
