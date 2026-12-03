@@ -2,7 +2,7 @@
 // Two stores: matches (match info + clock) and events (one row per event).
 
 const DB_NAME = 'msp-stats';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // v2 added the squad store
 let dbPromise = null;
 
 function open() {
@@ -11,8 +11,9 @@ function open() {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
-        db.createObjectStore('matches', { keyPath: 'id' });
-        db.createObjectStore('events', { keyPath: 'id' }).createIndex('matchId', 'matchId');
+        if (!db.objectStoreNames.contains('matches')) db.createObjectStore('matches', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('events')) db.createObjectStore('events', { keyPath: 'id' }).createIndex('matchId', 'matchId');
+        if (!db.objectStoreNames.contains('squad')) db.createObjectStore('squad', { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -34,4 +35,6 @@ async function run(store, mode, fn) {
 export const saveMatch = (meta) => run('matches', 'readwrite', (s) => s.put(meta));
 export const saveEvent = (ev) => run('events', 'readwrite', (s) => s.put(ev));
 export const loadMatches = () => run('matches', 'readonly', (s) => s.getAll());
+export const loadSquad = () => run('squad', 'readonly', (s) => s.getAll());
+export const saveSquad = (players) => run('squad', 'readwrite', (s) => { s.clear(); players.forEach((p) => s.put(p)); });
 export const loadEvents = (matchId) => run('events', 'readonly', (s) => s.index('matchId').getAll(matchId));

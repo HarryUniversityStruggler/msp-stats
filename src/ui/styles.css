@@ -108,15 +108,40 @@ input, select { font: inherit; font-size: 16px; min-height: 44px; padding: 0 10p
 /* Pitch SVG (units are metres) */
 .turf { fill: var(--turf); fill-opacity: .72; }
 .line { fill: none; stroke: var(--turf-line); stroke-width: .35; opacity: .85; }
-.goal { stroke: var(--turf-line); stroke-width: 1.1; }
 .arc { fill: none; stroke: var(--turf-line); stroke-width: .35; stroke-dasharray: 1.4 1; opacity: .9; }
 .attack-line { stroke: var(--accent); stroke-width: .45; stroke-dasharray: 2 1.2; }
 .zone-line { stroke: #fff; stroke-width: .3; stroke-dasharray: 1 1; opacity: .55; }
 .shot-score { fill: #3ee07a; stroke: #063; stroke-width: .35; }
 .shot-miss { fill: none; stroke: #ff5a4e; stroke-width: .65; }
 .shot-ring { fill: none; stroke: #3ee07a; stroke-width: .45; }
+.chips.named { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.chip.named { display: grid; place-items: center; align-content: center; gap: 0; min-height: 52px; padding: 2px 4px; line-height: 1.1; }
+.chip.named b { font-size: 18px; }
+.chip.named small { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.chip.sub { border-style: dashed; }
+.chip.on small { color: #fff; }
+
+/* Setup: match-day team and squad list */
+input, textarea { -webkit-user-select: text; user-select: text; }
+textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1.5px solid var(--line); border-radius: 10px; margin: 6px 0 10px; }
+.team-pick { display: grid; gap: 6px; margin: 8px 0 10px; max-height: 50vh; overflow-y: auto; }
+.pick-row { display: grid; grid-template-columns: auto 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 4px 6px; border-radius: 10px; }
+.pick-row.start { background: #e3f3e8; }
+.pick-row.sub { background: #f1f2f1; }
+.pick-row.out .pname { color: var(--muted); }
+.pick-row .num { min-height: 40px; text-align: center; padding: 0 4px; }
+.pick-row em { font-style: normal; font-size: 13px; color: var(--muted); }
+.pick-row .seg button { min-height: 40px; padding: 0 10px; }
+.sq-list { display: grid; gap: 6px; max-height: 40vh; overflow-y: auto; margin: 10px 0; }
+.sq-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 72px 44px; gap: 6px; }
+.sq-row input { min-height: 40px; }
+.sq-row button { padding: 0; min-height: 40px; }
+.filebtn { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 12px; cursor: pointer; background: #fff; }
+@media (max-width: 520px) { .pick-row { grid-template-columns: auto 56px minmax(0, 1fr); } .pick-row em { display: none; } }
+
 .shot-two { fill: #ff9a1f; }
 .post { fill: #e0241b; stroke: #fff; stroke-width: .25; }
+.post.ours { fill: #0b3d1a; }
 .ko.won { fill: #3ee07a; stroke: #063; stroke-width: .3; }
 .ko.lost { fill: #ff5a4e; stroke: #600; stroke-width: .3; }
 .ko.break { fill-opacity: .35; stroke-width: .6; }

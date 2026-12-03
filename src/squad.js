@@ -1,0 +1,79 @@
+// Squad long list and the match-day team picked from it.
+// Pure functions only: the screen and storage live elsewhere.
+
+const POSITIONS = /^(gk|fb|hb|mf|mid|hf|ff|def|fwd|cb|wb|cf|sub)$/i;
+
+// Turn pasted or imported text into players. One player per line, e.g.
+//   "14, Sean Murphy, FF"   or   "Sean Murphy\t14"   or just   "Sean Murphy"
+// A header line (one containing the word "name") is skipped.
+export function parseSquadText(text) {
+  const players = [];
+  for (const raw of String(text).split(/\r?\n/)) {
+    const parts = raw.split(/[,\t;]/).map((p) => p.trim()).filter(Boolean);
+    if (!parts.length || parts.some((p) => /^name$/i.test(p))) continue;
+    const numPart = parts.find((p) => /^\d{1,2}$/.test(p));
+    const posPart = parts.find((p) => p !== numPart && POSITIONS.test(p));
+    const name = parts.filter((p) => p !== numPart && p !== posPart).join(' ').replace(/\s+/g, ' ');
+    if (!name) continue;
+    players.push({ name, number: numPart ? Number(numPart) : null, position: posPart ? posPart.toUpperCase() : '' });
+  }
+  return players;
+}
+
+// Add new players to the squad. A player with the same name (ignoring case)
+// is updated rather than duplicated. newId() gives ids for new players.
+export function mergeSquad(squad, incoming, newId) {
+  const out = squad.map((p) => ({ ...p }));
+  for (const inc of incoming) {
+    const hit = out.find((p) => p.name.toLowerCase() === inc.name.toLowerCase());
+    if (hit) {
+      if (inc.number != null) hit.number = inc.number;
+      if (inc.position) hit.position = inc.position;
+    } else {
+      out.push({ id: newId(), name: inc.name, number: inc.number ?? null, position: inc.position ?? '' });
+    }
+  }
+  return sortSquad(out);
+}
+
+export function sortSquad(squad) {
+  return [...squad].sort((a, b) => (a.number ?? 999) - (b.number ?? 999) || a.name.localeCompare(b.name));
+}
+
+export function squadToCsv(squad) {
+  const cell = (v) => (/[",\n]/.test(String(v ?? '')) ? `"${String(v).replace(/"/g, '""')}"` : String(v ?? ''));
+  return ['number,name,position', ...sortSquad(squad).map((p) => [p.number, p.name, p.position].map(cell).join(','))].join('\n') + '\n';
+}
+
+// "Sean Murphy" -> "Murphy". Used on the small player buttons.
+export function shortName(name) {
+  const parts = String(name ?? '').trim().split(/\s+/);
+  return parts.length > 1 ? parts[parts.length - 1] : parts[0] ?? '';
+}
+
+// picks: { playerId: { role: 'start'|'sub'|'out', number } }
+// Returns the match-day lineup: starters first, then subs, each by number.
+export function buildLineup(squad, picks) {
+  return squad
+    .filter((p) => picks[p.id] && picks[p.id].role !== 'out')
+    .map((p) => ({ playerId: p.id, name: p.name, position: p.position, number: picks[p.id].number ?? p.number ?? null, role: picks[p.id].role }))
+    .sort((a, b) => (a.role === b.role ? 0 : a.role === 'start' ? -1 : 1) || (a.number ?? 999) - (b.number ?? 999));
+}
+
+// Problems that stop a match starting (each number must point to one player).
+export function lineupProblems(lineup) {
+  const problems = [];
+  const missing = lineup.filter((p) => p.number == null || Number.isNaN(p.number));
+  if (missing.length) problems.push(`No number for ${missing.map((p) => p.name).join(', ')}`);
+  const seen = new Map();
+  for (const p of lineup) {
+    if (p.number == null) continue;
+    if (seen.has(p.number)) problems.push(`#${p.number} is given to ${seen.get(p.number)} and ${p.name}`);
+    else seen.set(p.number, p.name);
+  }
+  return problems;
+}
+
+export function lineupEntry(lineup, number) {
+  return (lineup ?? []).find((p) => p.number === number) ?? null;
+}

@@ -9,7 +9,7 @@ import { matchMinute } from './clock.js';
 
 export const CSV_COLUMNS = [
   'data_format_version', 'match_id', 'event_id', 'logger_id', 'seq', 'half', 'match_time_s', 'match_minute',
-  'event_type', 'outcome', 'team', 'player', 'x', 'y', 'attack_no', 'from_free',
+  'event_type', 'outcome', 'team', 'player', 'player_id', 'player_name', 'x', 'y', 'attack_no', 'from_free',
   'ko_zone_depth', 'ko_zone_width', 'delta', 'deleted', 'edited',
 ];
 
@@ -23,14 +23,16 @@ const round1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
 
 // Deleted events are kept in the file (deleted=1) so nothing is lost;
 // the laptop script should filter them out.
-export function eventsToCsv(log, cfg = CONFIG) {
+// lineup (optional) gives player names: [{ playerId, name, number }]
+export function eventsToCsv(log, cfg = CONFIG, lineup = []) {
   const nums = attackNumbers(log);
+  const names = new Map(lineup.map((p) => [p.playerId, p.name]));
   const rows = sortEvents(log).map((ev) => {
     const zone = ev.type === 'kickout' ? kickoutZone(ev.x, ev.y, ev.team, cfg) : null;
     return [
       cfg.DATA_FORMAT_VERSION, ev.matchId, ev.id, ev.loggerId, ev.seq, ev.half,
       Math.round(ev.timeMs / 1000), matchMinute(ev.timeMs),
-      ev.type, ev.outcome, ev.team, ev.player, round1(ev.x), round1(ev.y),
+      ev.type, ev.outcome, ev.team, ev.player, ev.playerId, names.get(ev.playerId) ?? null, round1(ev.x), round1(ev.y),
       nums.get(ev.id) ?? null, ev.type === 'attack' ? (ev.fromFree ? 1 : 0) : null,
       zone?.depth, zone?.width, ev.delta, ev.deleted ? 1 : 0, ev.editedAt ? 1 : 0,
     ].map(cell).join(',');
@@ -49,6 +51,7 @@ export function matchHeader(meta, cfg = CONFIG) {
     venue: meta.venue,
     competition: meta.competition,
     tracked: meta.tracked,
+    lineup: meta.lineup ?? [],
     pitch_m: cfg.PITCH,
     attack_start_line_m: cfg.ATTACK_START_LINE_M,
     kickout_zones_m: cfg.KICKOUT,

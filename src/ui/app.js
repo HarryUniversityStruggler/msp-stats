@@ -7,7 +7,8 @@ import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, next
 import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore } from '../stats/index.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
-import { loadEvents, loadMatches, saveEvent, saveMatch } from '../db.js';
+import { loadEvents, loadMatches, loadSquad, saveEvent, saveMatch, saveSquad } from '../db.js';
+import { buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
 
 const $ = (s) => document.querySelector(s);
@@ -26,6 +27,8 @@ const S = {
   moving: null, // id of an event being re-placed on the pitch
   recent: [], // [{ id, at }]
   sheet: null, // what the dialog is showing: { kind, id? }
+  squad: [], // the long list, saved on the device
+  picks: {}, // setup screen: { playerId: { role: 'start'|'sub'|'out', number } }
 };
 
 // ---------- storage ----------
@@ -56,6 +59,9 @@ async function boot() {
     console.error(err);
     banner('On-device storage is not available. Data will be lost on reload.');
   }
+  S.squad = sortSquad(await loadSquad().catch(() => []));
+  const lastWithTeam = matches.filter((m) => m.lineup?.length).sort((a, b) => b.createdAt - a.createdAt)[0];
+  for (const p of lastWithTeam?.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
   const open = matches.filter((m) => m.status === 'live').sort((a, b) => b.createdAt - a.createdAt)[0];
   if (open) showResume(open);
   else showSetup();
@@ -68,7 +74,71 @@ function showSetup() {
       <input type="checkbox" data-module="${m.id}" ${m.default ? 'checked' : ''} ${m.locked || !m.available ? 'disabled' : ''}>
       <span>${m.label}${m.locked ? ' <em>always on</em>' : ''}${m.available ? '' : ' <em>coming later</em>'}</span>
     </label>`).join('');
+  renderTeamPick();
   show('setup');
+}
+
+// ---------- match-day team (setup screen) ----------
+const ROLES = [['out', 'Out'], ['start', 'Start'], ['sub', 'Sub']];
+function renderTeamPick() {
+  banner('');
+  const squad = sortSquad(S.squad);
+  const count = (role) => squad.filter((p) => S.picks[p.id]?.role === role).length;
+  $('#teamCount').textContent = squad.length
+    ? `${count('start')} starting, ${count('sub')} subs. Tap Start or Sub for everyone there on the day. Change shirt numbers if needed.`
+    : 'No squad list yet. Add your long list with "Edit squad list", or skip this and log by shirt number only.';
+  $('#teamPick').innerHTML = squad.map((p) => {
+    const pk = S.picks[p.id] ?? { role: 'out', number: p.number };
+    return `<div class="pick-row ${pk.role}">
+      <div class="seg">${ROLES.map(([r, l]) => `<button type="button" data-pick="${p.id}" data-role="${r}" class="${pk.role === r ? 'on' : ''}">${l}</button>`).join('')}</div>
+      <input type="number" inputmode="numeric" min="1" max="99" class="num" data-num="${p.id}" value="${pk.number ?? ''}" ${pk.role === 'out' ? 'disabled' : ''} aria-label="Shirt number for ${esc(p.name)}">
+      <span class="pname">${esc(p.name)}</span><em>${esc(p.position)}</em></div>`;
+  }).join('');
+}
+
+const saveSquadNow = () => persist(saveSquad(S.squad));
+
+// Setup-screen and squad-list clicks (these work before a match exists).
+function handleSetupClick(b) {
+  const d = b.dataset;
+  if (d.pick) {
+    const p = S.squad.find((x) => x.id === d.pick);
+    const prev = S.picks[d.pick];
+    S.picks[d.pick] = { role: d.role, number: prev?.number ?? p?.number ?? null };
+    renderTeamPick();
+  } else if (b.id === 'editSquad') openSheet({ kind: 'squad' });
+  else if (d.sqAdd !== undefined) {
+    const added = parseSquadText($('#sqPaste').value);
+    if (!added.length) return true;
+    S.squad = mergeSquad(S.squad, added, newId);
+    saveSquadNow();
+    renderSheet();
+  } else if (d.sqDel) {
+    S.squad = S.squad.filter((p) => p.id !== d.sqDel);
+    delete S.picks[d.sqDel];
+    saveSquadNow();
+    renderSheet();
+  } else if (d.sqExport !== undefined) download('squad_list.csv', squadToCsv(S.squad), 'text/csv');
+  else if (d.close !== undefined && S.sheet?.kind === 'squad') { closeSheet(); renderTeamPick(); }
+  else return false;
+  return true;
+}
+
+function handleSetupChange(t) {
+  if (t.dataset.num) {
+    const v = t.value === '' ? null : Number(t.value);
+    S.picks[t.dataset.num] = { ...(S.picks[t.dataset.num] ?? { role: 'out' }), number: v };
+  } else if (t.dataset.sq) {
+    S.squad = S.squad.map((p) => (p.id === t.dataset.sq ? { ...p, [t.dataset.field]: t.dataset.field === 'number' ? (t.value === '' ? null : Number(t.value)) : t.value.trim() } : p));
+    saveSquadNow();
+  } else if (t.id === 'sqFile' && t.files?.[0]) {
+    t.files[0].text().then((text) => {
+      S.squad = mergeSquad(S.squad, parseSquadText(text), newId);
+      saveSquadNow();
+      renderSheet();
+    });
+  } else return false;
+  return true;
 }
 
 $('#setupForm').addEventListener('submit', (e) => {
@@ -77,8 +147,13 @@ $('#setupForm').addEventListener('submit', (e) => {
     const box = $(`[data-module="${m.id}"]`);
     return [m.id, m.available && box.checked];
   }));
+  const lineup = buildLineup(S.squad, S.picks);
+  const problems = lineupProblems(lineup);
+  if (problems.length) { banner(`Fix the team first: ${problems.join('. ')}`); return; }
+  banner('');
   S.meta = {
     id: newId(),
+    lineup,
     createdAt: now(),
     status: 'live',
     opposition: $('#fOpp').value.trim(),
@@ -111,8 +186,16 @@ async function showResume(meta) {
 }
 
 // ---------- logging ----------
+// Shirt number -> "#14 Murphy" (or "#14" when there's no team list)
+function playerText(n) {
+  const p = lineupEntry(S.meta?.lineup, n);
+  return p ? `#${n} ${shortName(p.name)}` : `#${n}`;
+}
+const playerIdFor = (n) => lineupEntry(S.meta?.lineup, n)?.playerId ?? null;
+
 function logEvent(fields) {
   const t = now();
+  if (fields.player != null) fields = { ...fields, playerId: playerIdFor(fields.player) };
   const ev = createEvent(fields, {
     id: newId(), matchId: S.meta.id, seq: nextSeq(S.log), half: S.meta.clock.half,
     timeMs: Clock.elapsedMs(S.meta.clock, t), now: t,
@@ -170,6 +253,14 @@ const pct = (r) => (r.pct == null ? '–' : `${r.pct}%`);
 const frac = (r) => `${r.n}/${r.d}`;
 
 function playerChips(selected, attr = 'data-player') {
+  const lineup = S.meta?.lineup ?? [];
+  if (lineup.length) {
+    const shown = lineup.filter((p) => p.role === 'start' || S.showSubs);
+    const nSubs = lineup.filter((p) => p.role === 'sub').length;
+    const chips = shown.map((p) => `<button class="chip named ${p.role} ${selected === p.number ? 'on' : ''}" ${attr}="${p.number}"><b>${p.number}</b><small>${esc(shortName(p.name))}</small></button>`);
+    const more = nSubs ? `<button class="chip more" data-subs>${S.showSubs ? 'Hide subs' : `Subs (${nSubs})`}</button>` : '';
+    return `<div class="chips named">${chips.join('')}${more}</div>`;
+  }
   const { starters, max } = CONFIG.PLAYER_NUMBERS;
   const upTo = S.showSubs ? max : starters;
   const chips = [];
@@ -240,7 +331,7 @@ function filtersHtml() {
   return `
     ${seg('half', [['all', 'Both halves'], [1, '1st'], [2, '2nd']])}
     ${seg('source', [['all', 'All shots'], ['play', 'Play'], ['free', 'Frees']])}
-    <select id="playerFilter" aria-label="Filter by player"><option value="all">All players</option>${players.map((p) => `<option value="${p}" ${String(f.player) === String(p) ? 'selected' : ''}>#${p}</option>`).join('')}</select>`;
+    <select id="playerFilter" aria-label="Filter by player"><option value="all">All players</option>${players.map((p) => `<option value="${p}" ${String(f.player) === String(p) ? 'selected' : ''}>${esc(playerText(p))}</option>`).join('')}</select>`;
 }
 
 function render() {
@@ -318,7 +409,7 @@ function closeSheet() {
 function eventLine(ev, nums) {
   const miss = missingDetails(ev, S.meta.tracked);
   const parts = [`${Clock.halfLabel(ev.half).replace(' half', '')} ${Clock.matchMinute(ev.timeMs)}'`, describe(ev)];
-  if (ev.player) parts.push(`#${ev.player}`);
+  if (ev.player) parts.push(playerText(ev.player));
   if (nums.get(ev.id)) parts.push(`attack ${nums.get(ev.id)}`);
   return `<button class="ev-row" data-edit="${ev.id}"><span>${esc(parts.join(' · '))}</span>${miss.length ? `<em class="warn">missing ${esc(miss.join(', '))}</em>` : ''}</button>`;
 }
@@ -359,6 +450,24 @@ function renderSheet() {
       ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
       <label class="toggle inline"><input type="checkbox" id="flipNext" checked><span>Flip ends for the next half</span></label>
       <div class="row end"><button data-close>Cancel</button><button class="primary" data-confirm-half>Go to ${esc(Clock.halfLabel(c.half + 1))}</button></div>`;
+  } else if (sh.kind === 'squad') {
+    const rows = sortSquad(S.squad).map((p) => `<div class="sq-row">
+      <input type="number" inputmode="numeric" data-sq="${p.id}" data-field="number" value="${p.number ?? ''}" placeholder="No." aria-label="Usual number">
+      <input data-sq="${p.id}" data-field="name" value="${esc(p.name)}" aria-label="Name">
+      <input data-sq="${p.id}" data-field="position" value="${esc(p.position)}" placeholder="Pos" aria-label="Position">
+      <button class="danger" data-sq-del="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button></div>`).join('');
+    d.innerHTML = `<h2>Squad list (${S.squad.length})</h2>
+      <p class="muted">Everyone who could play. Usual number and position are optional. You pick who's there on the day on the setup screen.</p>
+      <div class="sq-list">${rows || '<p class="muted">No players yet.</p>'}</div>
+      <h3>Add players</h3>
+      <p class="muted small">One per line, like <b>14, Sean Murphy, FF</b> (number and position optional). You can paste columns straight from Excel.</p>
+      <textarea id="sqPaste" rows="4" placeholder="14, Sean Murphy, FF"></textarea>
+      <div class="row">
+        <button class="primary" data-sq-add>Add to list</button>
+        <label class="filebtn">Import file<input type="file" id="sqFile" accept=".csv,.txt,text/csv,text/plain" hidden></label>
+        <button data-sq-export>Export list</button>
+      </div>
+      <div class="row end"><button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'export') {
     d.innerHTML = `<h2>Export match</h2>
       <p>Saves two files: the events CSV and a small match header file. Put both in your match folder on the laptop.</p>
@@ -382,7 +491,7 @@ function download(name, text, type) {
 
 function exportMatch() {
   const slug = `${S.meta.date}_${(S.meta.opposition || 'match').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
-  download(`${slug}_events.csv`, eventsToCsv(S.log), 'text/csv');
+  download(`${slug}_events.csv`, eventsToCsv(S.log, CONFIG, S.meta.lineup ?? []), 'text/csv');
   download(`${slug}_header.json`, JSON.stringify(matchHeader(S.meta), null, 2), 'application/json');
   S.meta = { ...S.meta, exportedAt: now() };
   saveMeta();
@@ -391,7 +500,9 @@ function exportMatch() {
 // ---------- one click handler for the whole app ----------
 document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
-  if (!b || !S.meta) return;
+  if (!b) return;
+  if (handleSetupClick(b)) return;
+  if (!S.meta) return;
   const d = b.dataset;
   const inSheet = !!b.closest('#sheet');
   const editing = inSheet && S.sheet?.kind === 'edit' ? byId(S.sheet.id) : null;
@@ -432,7 +543,7 @@ document.addEventListener('click', (e) => {
   else if (d.close !== undefined) closeSheet();
   else if (d.edit) openSheet({ kind: 'edit', id: d.edit });
   else if (editing && d.setOutcome) patchEvent(editing.id, { outcome: d.setOutcome, fromFree: EVENT_TYPES.attack.outcomes[d.setOutcome].shot && editing.fromFree });
-  else if (editing && d.setPlayer) { const n = Number(d.setPlayer); patchEvent(editing.id, { player: editing.player === n ? null : n }); }
+  else if (editing && d.setPlayer) { const n = Number(d.setPlayer); const player = editing.player === n ? null : n; patchEvent(editing.id, { player, playerId: player == null ? null : playerIdFor(player) }); }
   else if (editing && d.setKo) { const [we, contest] = d.setKo.split('-'); patchEvent(editing.id, { outcome: kickoutOutcome(editing.team, we === '1', contest) }); }
   else if (editing && d.move !== undefined) {
     S.moving = editing.id;
@@ -454,12 +565,16 @@ document.addEventListener('click', (e) => {
 });
 
 document.addEventListener('change', (e) => {
+  if (handleSetupChange(e.target)) return;
   if (!S.meta) return;
   if (e.target.id === 'fromFree') S.pending.fromFree = e.target.checked;
   else if (e.target.id === 'playerFilter') { S.filters.player = e.target.value; render(); }
   else if (e.target.dataset.setFree !== undefined && S.sheet?.kind === 'edit') patchEvent(S.sheet.id, { fromFree: e.target.checked });
 });
 
-$('#sheet').addEventListener('close', () => { S.sheet = null; });
+$('#sheet').addEventListener('close', () => {
+  S.sheet = null;
+  if (!$('#setup').hidden) renderTeamPick();
+});
 
 boot();

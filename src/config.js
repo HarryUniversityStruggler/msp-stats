@@ -4,7 +4,8 @@
 export const CONFIG = Object.freeze({
   // Bump this whenever the CSV columns or their meaning change,
   // so the laptop script knows how to read older match files.
-  DATA_FORMAT_VERSION: 1,
+  // v2: added player_id and player_name columns
+  DATA_FORMAT_VERSION: 2,
 
   // Pitch size in metres. Real pitches vary (130-145 x 80-90).
   PITCH: Object.freeze({ lengthM: 140, widthM: 85 }),
