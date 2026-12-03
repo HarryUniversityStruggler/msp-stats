@@ -264,7 +264,7 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
 .tdot.them { background: linear-gradient(135deg, var(--them1, #1f4fa8) 50%, var(--them2, #fff) 50%); }
 
 /* iPad landscape: everything on one screen, no scrolling */
-.outs + .outs { margin-top: 6px; }
+.outs + .outs { margin-top: 10px; }
 .outs.two { gap: 10px; }
 .outs.two + .outs.one { margin-top: 12px; }
 .clock .time.over { color: #ffb347; }
@@ -288,9 +288,9 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
   .chip.named small { font-size: 10px; }
   .chip.named .nm { font-size: 14px; }
   .chip.more.wide { min-height: 32px; }
-  .outs { gap: 6px; }
+  .outs { gap: 10px; }
   .out { min-height: 42px; font-size: 15px; line-height: 1.1; }
-  .panel .toggle.inline { min-height: 28px; margin: 0; }
+  .panel .toggle.inline { min-height: 28px; margin: 2px 0 4px; }
   .undo { margin-top: 6px; min-height: 34px; }
   .recent { min-height: 52px; }
   .stats-view { padding-top: 8px; padding-bottom: 8px; gap: 18px; }
