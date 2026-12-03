@@ -689,7 +689,7 @@ function renderSheet() {
       ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
       ${c.half === 1 ? '<div class="row"><button data-report="half">Half-time report (PDF)</button></div>' : ''}
       <label class="toggle inline"><input type="checkbox" id="flipNext" checked><span>Flip ends for the next half</span></label>
-      <div class="row end"><button data-close>Cancel</button><button class="primary" data-confirm-half>Go to ${esc(Clock.halfLabel(c.half + 1))}</button></div>`;
+      <div class="row end"><button data-close>Cancel</button>${c.half >= 2 ? '<button class="danger" data-end-match>End match (full time)</button>' : ''}<button class="primary" data-confirm-half>Go to ${esc(Clock.halfLabel(c.half + 1))}</button></div>`;
   } else if (sh.kind === 'opp') {
     d.innerHTML = `<h2>${esc(them())} scored</h2>
       <div class="outs opp-big">
@@ -727,7 +727,6 @@ function renderSheet() {
       <div class="row"><button data-export="csv">1. Events (CSV)</button><button data-export="header">2. Match info (JSON)</button></div>
       <p class="muted">${S.meta.exportedAt ? `Events last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Not exported yet.'}</p>
       <div class="row end">
-        <button class="danger" data-end-match>End match</button>
         <button class="primary" data-close>Done</button>
       </div>`;
   }
