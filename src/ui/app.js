@@ -327,6 +327,16 @@ function logEvent(fields) {
   S.recent = [...S.recent, { id: ev.id, at: t }].slice(-CONFIG.RECENT_MAX);
   setTimeout(renderRecent, CONFIG.UNDO_WINDOW_MS + 50);
   render();
+  if (!Clock.isRunning(S.meta.clock)) clockReminder();
+}
+
+// Logged with the clock stopped: every event gets the same time, so say so.
+let reminderTimer = null;
+function clockReminder() {
+  banner("The clock isn't running. Tap Start so events get the right time.");
+  $('#clockToggle').classList.add('nudge');
+  clearTimeout(reminderTimer);
+  reminderTimer = setTimeout(() => banner(''), 4000);
 }
 
 function patchEvent(id, patch) {
@@ -590,6 +600,7 @@ function renderClock() {
   $('#clockTime').textContent = Clock.formatClock(Clock.elapsedMs(c, now()), c.half);
   $('#clockToggle').textContent = Clock.isRunning(c) ? 'Pause' : 'Start';
   $('#clockToggle').classList.toggle('primary', !Clock.isRunning(c));
+  if (Clock.isRunning(c)) $('#clockToggle').classList.remove('nudge');
   $('#editMatch').hidden = !notStarted();
   // Time since each team last scored
   for (const [team, id] of [['ours', '#sinceUs'], ['theirs', '#sinceThem']]) {
