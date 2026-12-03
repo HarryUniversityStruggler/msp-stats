@@ -95,8 +95,7 @@ export function createPitch(container, { onTap }) {
       if (view.showZones) for (const d of [cfg.KICKOUT.midStartM, longStartM(cfg)]) el('line', { x1: 0, y1: fromGoal(d), x2: W, y2: fromGoal(d), class: 'zone-line' }, zoneLines);
       if (view.showZones) for (const f of [1 / 3, 2 / 3]) el('line', { x1: W * f, y1: 0, x2: W * f, y2: L, class: 'zone-line' }, zoneLines);
       // Where the kickout is taken from: middle of the kicking team's 20 m line
-      el('circle', { cx: W / 2, cy: fromGoal(20), r: 1.9, class: 'ko-spot' }, marks);
-      label(dir === 'right' ? W / 2 - 5 : W / 2 + 5, fromGoal(20), 'KICKOUT', 'ko-spot-label'); // just above the ball on screen
+      el('circle', { cx: W / 2, cy: fromGoal(20), r: 1.2, class: 'ko-spot' }, marks);
       for (const k of view.kickouts) {
         if (k.x == null) continue;
         const won = kickoutWeWon(k);

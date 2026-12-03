@@ -298,13 +298,9 @@ function pageKickouts(k, R, scope, halves, cfg) {
     k.text('MID', P(W, cfg.KICKOUT.midStartM + 2)[0] + 0.8, P(W, cfg.KICKOUT.midStartM + 2)[1]);
     k.text('LONG', P(W, longStartM(cfg) + 2)[0] + 0.8, P(W, longStartM(cfg) + 2)[1]);
     }
-    // Where the kickout is taken from: a ball on the middle of the kicker's 20 m line, arrow up the pitch
+    // Where the kickout is taken from: a small white ball on the middle of the kicker's 20 m line
     const [bx, by] = P(W / 2, 20);
-    k.draw(INK); k.doc.setLineWidth(0.6);
-    k.doc.line(bx, by - 2.2, bx, by - 9);
-    k.fill(INK); k.doc.triangle(bx - 1.4, by - 8.4, bx + 1.4, by - 8.4, bx, by - 10.6, 'F');
-    k.fill('#ffffff'); k.doc.setLineWidth(0.5); k.doc.circle(bx, by, 1.9, 'FD');
-    k.font(6.5, 'bold'); k.ink(INK); k.text('KICKED FROM HERE', bx, by + 5, { align: 'center' });
+    k.fill('#ffffff'); k.draw(INK); k.doc.setLineWidth(0.35); k.doc.circle(bx, by, 1.0, 'FD');
     const evs = R.kickouts[team];
     for (const ev of evs) {
       if (ev.x == null) continue;
