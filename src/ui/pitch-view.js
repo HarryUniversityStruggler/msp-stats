@@ -33,10 +33,10 @@ function markings(g, cfg) {
     el('rect', { x: W / 2 - 7, y: s > 0 ? gy : gy - 4.5, width: 14, height: 4.5, class: 'line' }, g);
     if (s > 0) {
       // Our goal: posts seen from above, dark green
-      for (const px of [W / 2 - 3.25, W / 2 + 3.25]) el('circle', { cx: px, cy: gy, r: 1.2, class: 'post ours' }, g);
+      for (const px of [W / 2 - 3.25, W / 2 + 3.25]) el('circle', { cx: px, cy: gy, r: 0.7, class: 'post ours' }, g);
     } else {
       // Their goal (the one we shoot at): posts seen from above
-      for (const px of [W / 2 - 3.25, W / 2 + 3.25]) el('circle', { cx: px, cy: gy, r: 1.2, class: 'post' }, g);
+      for (const px of [W / 2 - 3.25, W / 2 + 3.25]) el('circle', { cx: px, cy: gy, r: 0.7, class: 'post' }, g);
     }
     // 20 m arc (radius 13) and the 2-point arc
     const dY = gy + s * 20;

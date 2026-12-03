@@ -115,9 +115,17 @@ input, select { font: inherit; font-size: 16px; min-height: 44px; padding: 0 10p
 .shot-miss { fill: none; stroke: #ff5a4e; stroke-width: .65; }
 .shot-ring { fill: none; stroke: #3ee07a; stroke-width: .45; }
 .chips.named { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.chip.named { display: grid; place-items: center; align-content: center; gap: 0; min-height: 52px; padding: 2px 4px; line-height: 1.1; }
-.chip.named b { font-size: 18px; }
-.chip.named small { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.chip.named { display: grid; place-items: center; align-content: center; gap: 0; min-height: 48px; padding: 2px 4px; line-height: 1.15; }
+.chip.named .nm { font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.chip.named small { font-size: 11px; font-weight: 500; opacity: .7; }
+.formation { display: grid; gap: 6px; margin: 6px 0; }
+.frow { display: flex; justify-content: center; gap: 6px; }
+.frow > * { flex: 0 0 calc((100% - 12px) / 3); }
+.chip.empty { visibility: hidden; }
+.chip.more.wide { width: 100%; min-height: 40px; }
+.formation.swapping .chip.target { border: 2px dashed var(--accent); }
+.sub-panel { border: 2px solid var(--accent); border-radius: 12px; padding: 8px; margin-top: 6px; }
+.hint.strong { color: var(--ink); font-weight: 700; }
 .chip.sub { border-style: dashed; }
 .chip.on small { color: #fff; }
 
@@ -140,7 +148,7 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
 @media (max-width: 520px) { .pick-row { grid-template-columns: auto 56px minmax(0, 1fr); } .pick-row em { display: none; } }
 
 .shot-two { fill: #ff9a1f; }
-.post { fill: #e0241b; stroke: #fff; stroke-width: .25; }
+.post { fill: #e0241b; stroke: #fff; stroke-width: .15; }
 .post.ours { fill: #0b3d1a; }
 .ko.won { fill: #3ee07a; stroke: #063; stroke-width: .3; }
 .ko.lost { fill: #ff5a4e; stroke: #600; stroke-width: .3; }

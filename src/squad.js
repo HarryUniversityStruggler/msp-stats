@@ -1,6 +1,11 @@
 // Squad long list and the match-day team picked from it.
 // Pure functions only: the screen and storage live elsewhere.
 
+import { activeEvents, sortEvents } from './log.js';
+
+// Player buttons are laid out like the team sheet, top to bottom.
+export const FORMATION_ROWS = [[1], [2, 3, 4], [5, 6, 7], [8, 9], [10, 11, 12], [13, 14, 15]];
+
 const POSITIONS = /^(gk|fb|hb|mf|mid|hf|ff|def|fwd|cb|wb|cf|sub)$/i;
 
 // Turn pasted or imported text into players. One player per line, e.g.
@@ -76,4 +81,37 @@ export function lineupProblems(lineup) {
 
 export function lineupEntry(lineup, number) {
   return (lineup ?? []).find((p) => p.number === number) ?? null;
+}
+
+// The 15 starting positions. A starter wearing 1-15 takes that position;
+// anyone else fills the first free position.
+export function startingSlots(lineup) {
+  const slots = Array(15).fill(null);
+  const starters = (lineup ?? []).filter((p) => p.role === 'start').sort((a, b) => (a.number ?? 999) - (b.number ?? 999));
+  const rest = [];
+  for (const p of starters) {
+    if (p.number >= 1 && p.number <= 15 && !slots[p.number - 1]) slots[p.number - 1] = p;
+    else rest.push(p);
+  }
+  for (const p of rest) {
+    const i = slots.indexOf(null);
+    if (i >= 0) slots[i] = p;
+  }
+  return slots;
+}
+
+// Who is on the pitch now: start from the starting 15 and replay every sub
+// in the log. The sub takes the position of the player who went off.
+// Undoing or deleting a sub event puts the player straight back.
+export function fieldState(lineup, log) {
+  const slots = startingSlots(lineup);
+  const byId = new Map((lineup ?? []).map((p) => [p.playerId, p]));
+  for (const ev of sortEvents(activeEvents(log)).filter((e) => e.type === 'sub')) {
+    const i = slots.findIndex((p) => p && p.playerId === ev.offPlayerId);
+    const on = byId.get(ev.playerId);
+    if (i >= 0 && on) slots[i] = on;
+  }
+  const onField = new Set(slots.filter(Boolean).map((p) => p.playerId));
+  const bench = (lineup ?? []).filter((p) => !onField.has(p.playerId));
+  return { slots, bench };
 }

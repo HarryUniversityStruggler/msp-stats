@@ -31,6 +31,16 @@ export const EVENT_TYPES = Object.freeze({
   },
 
   // Opposition score, from the simple +/- buttons. delta is +1 or -1.
+  // Substitution: player = shirt number coming ON, offPlayer = number going OFF.
+  sub: {
+    label: 'Substitution',
+    module: 'subs',
+    outcomes: {
+      standard: { label: 'Sub', short: 'SUB' },
+      blood: { label: 'Blood sub', short: 'BLOOD' },
+    },
+  },
+
   opp_score: {
     label: 'Opposition score',
     module: 'score',
@@ -90,6 +100,8 @@ export function createEvent(fields, ctx) {
     playerId: fields.playerId ?? null, // squad id, same player across matches
     x: fields.x ?? null,
     y: fields.y ?? null,
+    offPlayer: fields.offPlayer ?? null,
+    offPlayerId: fields.offPlayerId ?? null,
     fromFree: !!fields.fromFree,
     delta: type === 'opp_score' ? (fields.delta ?? 1) : null,
     deleted: false,
@@ -115,6 +127,7 @@ export function missingDetails(ev, tracked = {}) {
 export function describe(ev) {
   const def = outcomeDef(ev.type, ev.outcome);
   if (ev.type === 'kickout') return `${ev.team === 'ours' ? 'Our' : 'Their'} KO: ${def.label.toLowerCase()}`;
+  if (ev.type === 'sub') return def.label;
   if (ev.type === 'opp_score') return `Opp ${def.label.toLowerCase()} ${ev.delta > 0 ? '+' : '−'}`;
   return `${def.label}${ev.fromFree ? ' (free)' : ''}`;
 }

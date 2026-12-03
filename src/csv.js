@@ -9,7 +9,7 @@ import { matchMinute } from './clock.js';
 
 export const CSV_COLUMNS = [
   'data_format_version', 'match_id', 'event_id', 'logger_id', 'seq', 'half', 'match_time_s', 'match_minute',
-  'event_type', 'outcome', 'team', 'player', 'player_id', 'player_name', 'x', 'y', 'attack_no', 'from_free',
+  'event_type', 'outcome', 'team', 'player', 'player_id', 'player_name', 'player_off', 'player_off_id', 'x', 'y', 'attack_no', 'from_free',
   'ko_zone_depth', 'ko_zone_width', 'delta', 'deleted', 'edited',
 ];
 
@@ -32,7 +32,7 @@ export function eventsToCsv(log, cfg = CONFIG, lineup = []) {
     return [
       cfg.DATA_FORMAT_VERSION, ev.matchId, ev.id, ev.loggerId, ev.seq, ev.half,
       Math.round(ev.timeMs / 1000), matchMinute(ev.timeMs),
-      ev.type, ev.outcome, ev.team, ev.player, ev.playerId, names.get(ev.playerId) ?? null, round1(ev.x), round1(ev.y),
+      ev.type, ev.outcome, ev.team, ev.player, ev.playerId, names.get(ev.playerId) ?? null, ev.offPlayer, ev.offPlayerId, round1(ev.x), round1(ev.y),
       nums.get(ev.id) ?? null, ev.type === 'attack' ? (ev.fromFree ? 1 : 0) : null,
       zone?.depth, zone?.width, ev.delta, ev.deleted ? 1 : 0, ev.editedAt ? 1 : 0,
     ].map(cell).join(',');

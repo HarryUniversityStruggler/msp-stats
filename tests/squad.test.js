@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, squadToCsv } from '../src/squad.js';
+import { fieldState, startingSlots, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, squadToCsv } from '../src/squad.js';
 
 test('paste accepts number, name and position in any order, skips headers', () => {
   const players = parseSquadText('Number,Name,Position\n14, Sean Murphy, FF\nCian O\'Brien\t3\nTom Kelly\n\n');
@@ -45,4 +45,24 @@ test('duplicate or missing numbers are flagged', () => {
 test('short name is the surname', () => {
   assert.equal(shortName('Sean Óg Murphy'), 'Murphy');
   assert.equal(shortName('Pelé'), 'Pelé');
+});
+
+test('subs swap into the position of the player going off, and undo restores', () => {
+  const lineup = [
+    ...Array.from({ length: 15 }, (_, i) => ({ playerId: `s${i + 1}`, name: `Starter ${i + 1}`, number: i + 1, role: 'start' })),
+    { playerId: 'b1', name: 'Bench One', number: 22, role: 'sub' },
+  ];
+  assert.equal(startingSlots(lineup)[8].playerId, 's9');
+  const sub = { id: 'e1', type: 'sub', outcome: 'standard', playerId: 'b1', player: 22, offPlayerId: 's9', offPlayer: 9, half: 1, timeMs: 600000, seq: 1, deleted: false };
+  const after = fieldState(lineup, [sub]);
+  assert.equal(after.slots[8].playerId, 'b1');
+  assert.deepEqual(after.bench.map((p) => p.playerId), ['s9']);
+  assert.equal(fieldState(lineup, [{ ...sub, deleted: true }]).slots[8].playerId, 's9');
+});
+
+test('a starter wearing an odd number fills the free position', () => {
+  const lineup = [{ playerId: 'a', name: 'A', number: 1, role: 'start' }, { playerId: 'b', name: 'B', number: 21, role: 'start' }];
+  const slots = startingSlots(lineup);
+  assert.equal(slots[0].playerId, 'a');
+  assert.equal(slots[1].playerId, 'b');
 });

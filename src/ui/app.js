@@ -8,7 +8,7 @@ import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore } from '../stats/index.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
 import { loadEvents, loadMatches, loadSquad, saveEvent, saveMatch, saveSquad } from '../db.js';
-import { buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, squadToCsv } from '../squad.js';
+import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
 
 const $ = (s) => document.querySelector(s);
@@ -28,6 +28,7 @@ const S = {
   recent: [], // [{ id, at }]
   sheet: null, // what the dialog is showing: { kind, id? }
   squad: [], // the long list, saved on the device
+  subMode: null, // making a sub: { onId, blood }
   picks: {}, // setup screen: { playerId: { role: 'start'|'sub'|'out', number } }
 };
 
@@ -257,7 +258,7 @@ function playerChips(selected, attr = 'data-player') {
   if (lineup.length) {
     const shown = lineup.filter((p) => p.role === 'start' || S.showSubs);
     const nSubs = lineup.filter((p) => p.role === 'sub').length;
-    const chips = shown.map((p) => `<button class="chip named ${p.role} ${selected === p.number ? 'on' : ''}" ${attr}="${p.number}"><b>${p.number}</b><small>${esc(shortName(p.name))}</small></button>`);
+    const chips = shown.map((p) => `<button class="chip named ${p.role} ${selected === p.number ? 'on' : ''}" ${attr}="${p.number}">${nameTag(p)}</button>`);
     const more = nSubs ? `<button class="chip more" data-subs>${S.showSubs ? 'Hide subs' : `Subs (${nSubs})`}</button>` : '';
     return `<div class="chips named">${chips.join('')}${more}</div>`;
   }
@@ -268,13 +269,45 @@ function playerChips(selected, attr = 'data-player') {
   return `<div class="chips">${chips.join('')}<button class="chip more" data-subs>${S.showSubs ? 'Less' : 'Subs'}</button></div>`;
 }
 
+const nameTag = (p) => `<span class="nm">${esc(shortName(p.name))}</span><small>${p.number}</small>`;
+
+// The 15 on the pitch, laid out like the team sheet. Subs are swapped in here.
+function fieldChips(selected) {
+  const lineup = S.meta?.lineup ?? [];
+  const row = (cells) => `<div class="frow">${cells.join('')}</div>`;
+  if (!lineup.length) {
+    // No team picked: plain shirt numbers.
+    const num = (n) => `<button class="chip ${selected === n ? 'on' : ''}" data-player="${n}">${n}</button>`;
+    let html = `<div class="formation">${FORMATION_ROWS.map((r) => row(r.map(num))).join('')}</div>`;
+    if (S.showSubs) {
+      const extra = [];
+      for (let n = 16; n <= CONFIG.PLAYER_NUMBERS.max; n++) extra.push(num(n));
+      html += `<div class="chips">${extra.join('')}</div>`;
+    }
+    return html + `<button class="chip more wide" data-subs>${S.showSubs ? 'Hide 16+' : 'Numbers 16+'}</button>`;
+  }
+  const { slots, bench } = fieldState(lineup, S.log);
+  const sm = S.subMode;
+  const chip = (p) => (p
+    ? `<button class="chip named ${!sm && selected === p.number ? 'on' : ''} ${sm?.onId ? 'target' : ''}" data-field-player="${p.number}">${nameTag(p)}</button>`
+    : '<span class="chip empty"></span>');
+  const field = `<div class="formation ${sm?.onId ? 'swapping' : ''}">${FORMATION_ROWS.map((r) => row(r.map((i) => chip(slots[i - 1])))).join('')}</div>`;
+  if (!sm) return field + `<button class="chip more wide" data-sub-start>Make a sub (${bench.length} on the bench)</button>`;
+  const benchChips = bench.map((p) => `<button class="chip named ${sm.onId === p.playerId ? 'on' : ''}" data-sub-on="${p.playerId}">${nameTag(p)}</button>`).join('');
+  return field + `<div class="sub-panel">
+    <p class="hint strong">${sm.onId ? 'Now tap the player coming OFF (above)' : 'Tap the player coming ON'}</p>
+    <div class="chips named">${benchChips || '<span class="muted">No one on the bench.</span>'}</div>
+    <div class="row"><label class="toggle inline"><input type="checkbox" id="bloodSub" ${sm.blood ? 'checked' : ''}><span>Blood sub</span></label><button data-sub-cancel>Cancel</button></div>
+  </div>`;
+}
+
 function attackPanel() {
   const o = EVENT_TYPES.attack.outcomes;
   const btn = (k, cls) => `<button class="out ${cls}" data-attack="${k}">${o[k].label}</button>`;
   const p = S.pending;
   return `
     <p class="hint">${p.x == null ? 'Tap the pitch for the shot spot' : 'Spot set ✓ <button class="link" data-clear-spot>clear</button>'}</p>
-    ${playerChips(p.player)}
+    ${fieldChips(p.player)}
     <label class="toggle inline"><input type="checkbox" id="fromFree" ${p.fromFree ? 'checked' : ''}><span>From a free</span></label>
     <div class="outs">${btn('point', 'score')}${btn('two_point', 'score')}${btn('goal', 'score')}</div>
     <div class="outs">${btn('wide', 'miss')}${btn('short', 'miss')}${btn('blocked', 'miss')}</div>
@@ -378,6 +411,7 @@ setInterval(() => S.meta && !$('#live').hidden && renderClock(), 500);
 
 function shortLabel(ev) {
   const def = outcomeDef(ev.type, ev.outcome);
+  if (ev.type === 'sub') return `${ev.player} for ${ev.offPlayer}`;
   if (ev.type === 'kickout') return `${ev.team === 'ours' ? 'Our' : 'Opp'} KO ${kickoutWeWon(ev) ? '✓' : '✗'}`;
   if (ev.type === 'opp_score') return `Opp ${def.short}${ev.delta > 0 ? '+' : '−'}`;
   return `${def.short}${ev.player ? ` #${ev.player}` : ''}`;
@@ -409,7 +443,8 @@ function closeSheet() {
 function eventLine(ev, nums) {
   const miss = missingDetails(ev, S.meta.tracked);
   const parts = [`${Clock.halfLabel(ev.half).replace(' half', '')} ${Clock.matchMinute(ev.timeMs)}'`, describe(ev)];
-  if (ev.player) parts.push(playerText(ev.player));
+  if (ev.type === 'sub') parts.push(`${playerText(ev.player)} on, ${playerText(ev.offPlayer)} off`);
+  else if (ev.player) parts.push(playerText(ev.player));
   if (nums.get(ev.id)) parts.push(`attack ${nums.get(ev.id)}`);
   return `<button class="ev-row" data-edit="${ev.id}"><span>${esc(parts.join(' · '))}</span>${miss.length ? `<em class="warn">missing ${esc(miss.join(', '))}</em>` : ''}</button>`;
 }
@@ -429,7 +464,7 @@ function renderSheet() {
     } else if (ev.type === 'kickout') {
       body = kickoutButtons('data-set-ko');
     }
-    const canMove = ev.type !== 'opp_score';
+    const canMove = ev.type === 'attack' || ev.type === 'kickout';
     d.innerHTML = `<h2>${esc(describe(ev))}</h2>
       <p class="muted">${esc(Clock.halfLabel(ev.half))}, ${Clock.matchMinute(ev.timeMs)} min${nums.get(ev.id) ? ` · attack ${nums.get(ev.id)}` : ''}${ev.x == null && canMove ? ' · no spot yet' : ''}</p>
       ${body}
@@ -509,6 +544,19 @@ document.addEventListener('click', (e) => {
 
   if (d.mode) { S.mode = d.mode; S.pending = blankPending(); render(); }
   else if (d.subs !== undefined) { S.showSubs = !S.showSubs; render(); if (S.sheet) renderSheet(); }
+  else if (d.subStart !== undefined) { S.subMode = { onId: null, blood: false }; render(); }
+  else if (d.subOn) { S.subMode = { ...S.subMode, onId: d.subOn }; render(); }
+  else if (d.subCancel !== undefined) { S.subMode = null; render(); }
+  else if (d.fieldPlayer) {
+    const n = Number(d.fieldPlayer);
+    if (S.subMode?.onId) {
+      const on = S.meta.lineup.find((p) => p.playerId === S.subMode.onId);
+      const off = lineupEntry(S.meta.lineup, n);
+      const blood = S.subMode.blood;
+      S.subMode = null;
+      logEvent({ type: 'sub', outcome: blood ? 'blood' : 'standard', player: on.number, offPlayer: off.number, offPlayerId: off.playerId });
+    } else if (!S.subMode) { S.pending.player = S.pending.player === n ? null : n; render(); }
+  }
   else if (d.player) { const n = Number(d.player); S.pending.player = S.pending.player === n ? null : n; render(); }
   else if (d.clearSpot !== undefined) { S.pending.x = S.pending.y = null; render(); }
   else if (d.attack) {
@@ -568,6 +616,7 @@ document.addEventListener('change', (e) => {
   if (handleSetupChange(e.target)) return;
   if (!S.meta) return;
   if (e.target.id === 'fromFree') S.pending.fromFree = e.target.checked;
+  else if (e.target.id === 'bloodSub' && S.subMode) S.subMode.blood = e.target.checked;
   else if (e.target.id === 'playerFilter') { S.filters.player = e.target.value; render(); }
   else if (e.target.dataset.setFree !== undefined && S.sheet?.kind === 'edit') patchEvent(S.sheet.id, { fromFree: e.target.checked });
 });
