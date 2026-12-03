@@ -10,6 +10,7 @@ import { eventsToCsv, matchHeader } from '../csv.js';
 import { loadEvents, loadMatches, loadSquad, saveEvent, saveMatch, saveSquad } from '../db.js';
 import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
+import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
 
 const $ = (s) => document.querySelector(s);
@@ -63,6 +64,10 @@ async function boot() {
     banner('On-device storage is not available. Data will be lost on reload.');
   }
   S.squad = sortSquad(await loadSquad().catch(() => []));
+  if (!S.squad.length) {
+    S.squad = mergeSquad([], parseSquadText(PLACEHOLDER_SQUAD), newId);
+    saveSquad(S.squad).catch(() => {});
+  }
   const lastWithTeam = matches.filter((m) => m.lineup?.length).sort((a, b) => b.createdAt - a.createdAt)[0];
   for (const p of lastWithTeam?.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
   S.lastColours = matches.filter((m) => m.colours).sort((a, b) => b.createdAt - a.createdAt)[0]?.colours.us ?? null;
