@@ -57,6 +57,9 @@ function show(id) {
 
 // ---------- boot / setup / resume ----------
 async function boot() {
+  // Ask the browser to keep this app's data (Safari can otherwise clear
+  // site data that hasn't been used for a while).
+  navigator.storage?.persist?.().catch(() => {});
   let matches = [];
   try {
     matches = await loadMatches();
@@ -92,6 +95,7 @@ function showSetup(editing = null) {
   $('#setupBack').hidden = !editing;
   $('#fOpp').value = editing?.opposition ?? '';
   $('#fVenue').value = editing?.venue ?? '';
+  $('#fCam').value = editing?.camera ?? '';
   if (editing) $('#fComp').value = editing.competition;
   $('#fDate').value = editing?.date ?? new Date().toISOString().slice(0, 10);
   if (editing) {
@@ -263,6 +267,7 @@ $('#setupForm').addEventListener('submit', (e) => {
     date: $('#fDate').value,
     venue: $('#fVenue').value.trim(),
     competition: $('#fComp').value,
+    camera: $('#fCam').value,
     tracked,
   };
   if (S.editingSetup && S.meta && notStarted()) {
@@ -283,6 +288,7 @@ $('#setupForm').addEventListener('submit', (e) => {
     date: $('#fDate').value,
     venue: $('#fVenue').value.trim(),
     competition: $('#fComp').value,
+    camera: $('#fCam').value,
     tracked,
     dir: 'right',
     clock: Clock.newClock(),
