@@ -74,7 +74,7 @@ input, select { font: inherit; font-size: 16px; min-height: 44px; padding: 0 10p
 
 .panel { background: var(--panel); border-left: 1px solid var(--line); padding: 12px max(14px, env(safe-area-inset-right)) 14px 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
-.tabs button { min-height: 48px; font-weight: 600; }
+.tabs button { min-height: 48px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 8px; }
 .tabs button.on { background: var(--bar); color: #fff; border-color: var(--bar); }
 .hint { margin: 2px 0; font-size: 14px; color: var(--muted); }
 

@@ -245,10 +245,15 @@ function onTap(p) {
 
 function tabs() {
   const t = [['attack', 'Attack']];
-  if (S.meta.tracked.kickouts_ours) t.push(['ours', 'Our KO']);
-  if (S.meta.tracked.kickouts_theirs) t.push(['theirs', 'Their KO']);
+  if (S.meta.tracked.kickouts_ours) t.push(['ours', `${US} KO`]);
+  if (S.meta.tracked.kickouts_theirs) t.push(['theirs', `${esc(them())} KO`]);
   return t;
 }
+
+// Team names: always MSP for us, the opposition's name for them.
+const US = CONFIG.TEAM_NAME;
+const them = () => S.meta?.opposition || 'Opposition';
+const names = () => ({ us: US, them: them() });
 
 const pct = (r) => (r.pct == null ? '–' : `${r.pct}%`);
 const frac = (r) => `${r.n}/${r.d}`;
@@ -317,10 +322,10 @@ function attackPanel() {
 function kickoutButtons(attr = 'data-ko') {
   return `
     <div class="outs two">
-      <button class="out score" ${attr}="1-clean">We won clean</button>
-      <button class="out score" ${attr}="1-break">We won break</button>
-      <button class="out miss" ${attr}="0-clean">They won clean</button>
-      <button class="out miss" ${attr}="0-break">They won break</button>
+      <button class="out score" ${attr}="1-clean">${US} won clean</button>
+      <button class="out score" ${attr}="1-break">${US} won break</button>
+      <button class="out miss" ${attr}="0-clean">${esc(them())} won clean</button>
+      <button class="out miss" ${attr}="0-break">${esc(them())} won break</button>
     </div>
     <div class="outs one"><button class="out out-play" ${attr}="0-out">✕ Out of play</button></div>`;
 }
@@ -348,7 +353,8 @@ function render() {
   const sum = matchSummary(S.log, m.tracked);
   $('#scoreUs').textContent = formatScore(sum.score.us);
   $('#scoreThem').textContent = formatScore(sum.score.them);
-  $('#oppName').textContent = m.opposition || 'Them';
+  $('#oppName').textContent = them();
+  $('#usName').textContent = US;
   renderClock();
 
   if (!tabs().some(([k]) => k === S.mode)) S.mode = 'attack';
@@ -357,7 +363,7 @@ function render() {
     + `<button id="undo" class="undo" ${lastActive(S.log) ? '' : 'disabled'}>Undo last</button>`;
   renderStatsView();
   $('#filters').innerHTML = S.mode === 'attack' ? filtersHtml() : '';
-  const arrow = m.dir === 'right' ? 'We attack →' : '← We attack';
+  const arrow = m.dir === 'right' ? `${US} attack →` : `← ${US} attack`;
   $('#dirLabel').textContent = arrow;
 
   const ko = S.mode === 'attack' ? null : sum[S.mode === 'ours' ? 'kickoutsOurs' : 'kickoutsTheirs'];
@@ -390,7 +396,7 @@ function renderStatsView() {
   const cell = (r) => `${frac(r)}<small>${pct(r)}</small>`;
   const row = (label, fn) => `<tr><th>${label}</th>${cols.map((c) => `<td>${fn(c.sum)}</td>`).join('')}</tr>`;
   const head = `<tr><th></th>${cols.map((c) => `<th>${c.label}</th>`).join('')}</tr>`;
-  let html = `<div class="stats-score"><span>Us <b>${formatScore(cols.at(-1).sum.score.us)}</b></span><span>${esc(m.opposition || 'Them')} <b>${formatScore(cols.at(-1).sum.score.them)}</b></span></div>
+  let html = `<div class="stats-score"><span>${US} <b>${formatScore(cols.at(-1).sum.score.us)}</b></span><span>${esc(them())} <b>${formatScore(cols.at(-1).sum.score.them)}</b></span></div>
     <h3>Attacks</h3><div class="scroll"><table class="stats-table">${head}
       ${row('Attacks', (s) => s.attacks.attacks)}
       ${row('Scores / attacks', (s) => cell(s.attacks.conversion))}
@@ -400,14 +406,14 @@ function renderStatsView() {
       ${row('Wides', (s) => s.attacks.byOutcome.wide)}
     </table></div>`;
   if (m.tracked.kickouts_ours) {
-    html += `<h3>Our kickouts</h3><div class="scroll"><table class="stats-table">${head}
+    html += `<h3>${US} kickouts</h3><div class="scroll"><table class="stats-table">${head}
       ${row('Kept', (s) => cell(s.kickoutsOurs.kept))}
       ${row('Clean / break / out', (s) => `${s.kickoutsOurs.clean} / ${s.kickoutsOurs.break} / ${s.kickoutsOurs.out}`)}
     </table></div>`;
   }
   if (m.tracked.kickouts_theirs) {
-    html += `<h3>Their kickouts</h3><div class="scroll"><table class="stats-table">${head}
-      ${row('We won', (s) => cell(s.kickoutsTheirs.weWon))}
+    html += `<h3>${esc(them())} kickouts</h3><div class="scroll"><table class="stats-table">${head}
+      ${row(`${US} won`, (s) => cell(s.kickoutsTheirs.weWon))}
       ${row('Clean / break / out', (s) => `${s.kickoutsTheirs.clean} / ${s.kickoutsTheirs.break} / ${s.kickoutsTheirs.out}`)}
     </table></div>`;
   }
@@ -422,7 +428,7 @@ function renderStatsView() {
     return `<div class="zone-grid"><h3>${title}</h3><table><tr><th></th>${widths.map((w) => `<th>${w}</th>`).join('')}</tr>
       ${depths.map((d) => `<tr><th>${d}</th>${widths.map((w) => { const z = k.zones[`${d}-${w}`]; return `<td>${z.total ? `${z.weWon}/${z.total}` : '–'}</td>`; }).join('')}</tr>`).join('')}</table></div>`;
   };
-  $('#statsZones').innerHTML = `<p class="muted small">Kickouts by zone: we won / total</p><div class="zone-grids">${grid('Ours', total.kickoutsOurs)}${grid('Theirs', total.kickoutsTheirs)}</div>`;
+  $('#statsZones').innerHTML = `<p class="muted small">Kickouts by zone: ${US} won / total</p><div class="zone-grids">${grid(`${US} kickouts`, total.kickoutsOurs)}${grid(`${esc(them())} kickouts`, total.kickoutsTheirs)}</div>`;
 
   if (!statsPitch) statsPitch = createPitch($('#statsPitch'), { onTap: () => {} });
   statsPitch.render({ dir: 'right', mode: 'attack', shots: shotList(S.log), kickouts: [], koTeam: 'ours', koZones: {}, pending: null });
@@ -466,7 +472,7 @@ setInterval(() => S.meta && !$('#live').hidden && renderClock(), 500);
 function shortLabel(ev) {
   const def = outcomeDef(ev.type, ev.outcome);
   if (ev.type === 'sub') return `${ev.player} for ${ev.offPlayer}`;
-  if (ev.type === 'kickout') return `${ev.team === 'ours' ? 'Our' : 'Opp'} KO ${kickoutWeWon(ev) ? '✓' : '✗'}`;
+  if (ev.type === 'kickout') return `${ev.team === 'ours' ? US : 'Opp'} KO ${kickoutWeWon(ev) ? '✓' : '✗'}`;
   if (ev.type === 'opp_score') return `Opp ${def.short}${ev.delta > 0 ? '+' : '−'}`;
   return `${def.short}${ev.player ? ` #${ev.player}` : ''}`;
 }
@@ -496,7 +502,7 @@ function closeSheet() {
 
 function eventLine(ev, nums) {
   const miss = missingDetails(ev, S.meta.tracked);
-  const parts = [`${Clock.halfLabel(ev.half).replace(' half', '')} ${Clock.matchMinute(ev.timeMs)}'`, describe(ev)];
+  const parts = [`${Clock.halfLabel(ev.half).replace(' half', '')} ${Clock.matchMinute(ev.timeMs)}'`, describe(ev, names())];
   if (ev.type === 'sub') parts.push(`${playerText(ev.player)} on, ${playerText(ev.offPlayer)} off`);
   else if (ev.player) parts.push(playerText(ev.player));
   if (nums.get(ev.id)) parts.push(`attack ${nums.get(ev.id)}`);
@@ -519,7 +525,7 @@ function renderSheet() {
       body = kickoutButtons('data-set-ko');
     }
     const canMove = ev.type === 'attack' || ev.type === 'kickout';
-    d.innerHTML = `<h2>${esc(describe(ev))}</h2>
+    d.innerHTML = `<h2>${esc(describe(ev, names()))}</h2>
       <p class="muted">${esc(Clock.halfLabel(ev.half))}, ${Clock.matchMinute(ev.timeMs)} min${nums.get(ev.id) ? ` · attack ${nums.get(ev.id)}` : ''}${ev.x == null && canMove ? ' · no spot yet' : ''}</p>
       ${body}
       <div class="row end">

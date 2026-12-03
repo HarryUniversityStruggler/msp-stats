@@ -127,10 +127,11 @@ export function missingDetails(ev, tracked = {}) {
   return missing;
 }
 
-export function describe(ev) {
+// names: { us, them } so lists read "MSP KO" / "Kilmacud KO".
+export function describe(ev, names = { us: 'Us', them: 'Opp' }) {
   const def = outcomeDef(ev.type, ev.outcome);
-  if (ev.type === 'kickout') return `${ev.team === 'ours' ? 'Our' : 'Their'} KO: ${def.label.toLowerCase()}`;
+  if (ev.type === 'kickout') return `${ev.team === 'ours' ? names.us : names.them} KO: ${def.label.toLowerCase()}`;
   if (ev.type === 'sub') return def.label;
-  if (ev.type === 'opp_score') return `Opp ${def.label.toLowerCase()} ${ev.delta > 0 ? '+' : '−'}`;
+  if (ev.type === 'opp_score') return `${names.them} ${def.label.toLowerCase()} ${ev.delta > 0 ? '+' : '−'}`;
   return `${def.label}${ev.fromFree ? ' (free)' : ''}`;
 }

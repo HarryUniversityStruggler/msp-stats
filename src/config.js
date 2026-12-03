@@ -7,6 +7,9 @@ export const CONFIG = Object.freeze({
   // v2: added player_id, player_name, player_off, player_off_id columns
   DATA_FORMAT_VERSION: 2,
 
+  // Our team's name, shown everywhere instead of "us".
+  TEAM_NAME: 'MSP',
+
   // Pitch size in metres. Real pitches vary (130-145 x 80-90).
   PITCH: Object.freeze({ lengthM: 140, widthM: 85 }),
 
@@ -43,8 +46,8 @@ export const CONFIG = Object.freeze({
   STAT_MODULES: Object.freeze([
     { id: 'attacks', label: 'Attacks + outcomes', locked: true, default: true, available: true },
     { id: 'shots', label: 'Shots + shot map', locked: true, default: true, available: true },
-    { id: 'kickouts_ours', label: 'Kickouts (ours)', locked: false, default: true, available: true },
-    { id: 'kickouts_theirs', label: 'Kickouts (theirs)', locked: false, default: true, available: true },
+    { id: 'kickouts_ours', label: 'MSP kickouts', locked: false, default: true, available: true },
+    { id: 'kickouts_theirs', label: 'Opposition kickouts', locked: false, default: true, available: true },
     { id: 'player_on_attacks', label: 'Player on every attack outcome', locked: false, default: true, available: true },
     { id: 'turnovers', label: 'Turnovers', locked: false, default: false, available: false },
   ]),
