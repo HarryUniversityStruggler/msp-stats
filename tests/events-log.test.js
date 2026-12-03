@@ -15,6 +15,7 @@ test('createEvent rejects unknown types and outcomes', () => {
 test('kickout buttons map to the kicking team\'s outcome', () => {
   assert.equal(kickoutOutcome('ours', true, 'clean'), 'won_clean');
   assert.equal(kickoutOutcome('theirs', true, 'break'), 'lost_break'); // we won their kickout
+  assert.equal(kickoutOutcome('theirs', true, 'out'), 'lost_out');
   const ev = createEvent({ type: 'kickout', outcome: 'lost_break', team: 'theirs' }, ctx);
   assert.equal(kickoutWeWon(ev), true);
 });

@@ -12,7 +12,7 @@ import { ratio } from './util.js';
 export function kickoutSummary(log, team, half = 'all', cfg = CONFIG) {
   const kos = filterByHalf(activeEvents(log), half).filter((ev) => ev.type === 'kickout' && ev.team === team);
   const kept = kos.filter((ev) => outcomeDef('kickout', ev.outcome).won);
-  const clean = kos.filter((ev) => outcomeDef('kickout', ev.outcome).contest === 'clean');
+  const contest = (c) => kos.filter((ev) => outcomeDef('kickout', ev.outcome).contest === c).length;
 
   const zones = {};
   for (const d of ZONE_DEPTHS) for (const w of ZONE_WIDTHS) zones[`${d}-${w}`] = { weWon: 0, kept: 0, total: 0 };
@@ -29,8 +29,9 @@ export function kickoutSummary(log, team, half = 'all', cfg = CONFIG) {
     total: kos.length,
     kept: ratio(kept.length, kos.length),
     weWon: ratio(kos.filter(kickoutWeWon).length, kos.length),
-    clean: clean.length,
-    break: kos.length - clean.length,
+    clean: contest('clean'),
+    break: contest('break'),
+    out: contest('out'),
     zones,
   };
 }

@@ -27,6 +27,8 @@ export const EVENT_TYPES = Object.freeze({
       won_break: { label: 'Won break', short: 'WON B', won: true, contest: 'break' },
       lost_clean: { label: 'Lost clean', short: 'LOST C', won: false, contest: 'clean' },
       lost_break: { label: 'Lost break', short: 'LOST B', won: false, contest: 'break' },
+      // Over the sideline / end line / out of play: always lost for the kicker.
+      lost_out: { label: 'Out of play', short: 'OUT', won: false, contest: 'out' },
     },
   },
 
@@ -74,6 +76,7 @@ export function kickoutWeWon(ev) {
 
 // Turn "we won / they won" (what the logger sees) into the stored outcome.
 export function kickoutOutcome(team, weWon, contest) {
+  if (contest === 'out') return 'lost_out';
   const kickerWon = team === 'ours' ? weWon : !weWon;
   return `${kickerWon ? 'won' : 'lost'}_${contest}`;
 }

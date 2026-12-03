@@ -321,40 +321,15 @@ function kickoutButtons(attr = 'data-ko') {
       <button class="out score" ${attr}="1-break">We won break</button>
       <button class="out miss" ${attr}="0-clean">They won clean</button>
       <button class="out miss" ${attr}="0-break">They won break</button>
-    </div>`;
+    </div>
+    <div class="outs one"><button class="out out-play" ${attr}="0-out">✕ Out of play</button></div>`;
 }
 
 function kickoutPanel() {
   return `
     <p class="hint">${S.pending.x == null ? 'Tap where the kickout landed' : 'Spot set ✓ <button class="link" data-clear-spot>clear</button>'}</p>
     ${kickoutButtons()}
-    <p class="muted small">Sideline / out of play = lost for the kicker. Free won off the kickout = break, won by that team.</p>`;
-}
-
-function statsHtml(sum) {
-  const a = sum.attacks;
-  const sh = sum.shots;
-  let html = `
-    <div class="stat-block"><h3>Attacks</h3>
-      <div class="stat-row"><span>Attacks</span><b>${a.attacks}</b></div>
-      <div class="stat-row"><span>Scores / attacks</span><b>${frac(a.conversion)} · ${pct(a.conversion)}</b></div>
-      <div class="stat-row"><span>Died without a shot</span><b>${a.noShot}</b></div>
-      <div class="stat-row"><span>Shots from play</span><b>${frac(sh.fromPlay)} · ${pct(sh.fromPlay)}</b></div>
-      <div class="stat-row"><span>Shots from frees</span><b>${frac(sh.fromFree)} · ${pct(sh.fromFree)}</b></div>
-    </div>`;
-  if (sum.kickoutsOurs) {
-    const k = sum.kickoutsOurs;
-    html += `<div class="stat-block"><h3>Our kickouts</h3>
-      <div class="stat-row"><span>Kept</span><b>${frac(k.kept)} · ${pct(k.kept)}</b></div>
-      <div class="stat-row"><span>Clean / break</span><b>${k.clean} / ${k.break}</b></div></div>`;
-  }
-  if (sum.kickoutsTheirs) {
-    const k = sum.kickoutsTheirs;
-    html += `<div class="stat-block"><h3>Their kickouts</h3>
-      <div class="stat-row"><span>We won</span><b>${frac(k.weWon)} · ${pct(k.weWon)}</b></div>
-      <div class="stat-row"><span>Clean / break</span><b>${k.clean} / ${k.break}</b></div></div>`;
-  }
-  return html;
+    <p class="muted small">Out of play = lost for the kicker. Free won off the kickout = break, won by that team.</p>`;
 }
 
 function filtersHtml() {
@@ -380,11 +355,10 @@ function render() {
   $('#tabs').innerHTML = tabs().map(([k, l]) => `<button data-mode="${k}" class="${S.mode === k ? 'on' : ''}">${l}</button>`).join('');
   $('#panelBody').innerHTML = (S.mode === 'attack' ? attackPanel() : kickoutPanel())
     + `<button id="undo" class="undo" ${lastActive(S.log) ? '' : 'disabled'}>Undo last</button>`;
-  $('#liveStats').innerHTML = statsHtml(sum);
+  renderStatsView();
   $('#filters').innerHTML = S.mode === 'attack' ? filtersHtml() : '';
   const arrow = m.dir === 'right' ? 'We attack →' : '← We attack';
-  $('#dirLabel').textContent = S.mode === 'attack' ? arrow
-    : `${arrow}   ·   ${S.mode === 'ours' ? 'Our' : 'Their'} kickouts, green = we won it, faded = break`;
+  $('#dirLabel').textContent = arrow;
 
   const ko = S.mode === 'attack' ? null : sum[S.mode === 'ours' ? 'kickoutsOurs' : 'kickoutsTheirs'];
   pitch.render({
@@ -398,6 +372,86 @@ function render() {
   });
   renderRecent();
   if (S.sheet && $('#sheet').open) renderSheet();
+}
+
+// ---------- second screen: quick stats ----------
+let statsPitch;
+function statsHalves() {
+  const used = new Set(activeEvents(S.log).map((e) => e.half));
+  return [1, 2, 3, 4].filter((h) => h <= 2 || used.has(h));
+}
+
+function renderStatsView() {
+  if ($('#statsView').hidden) return;
+  const m = S.meta;
+  const halves = statsHalves();
+  const cols = [...halves.map((h) => ({ label: Clock.halfLabel(h).replace(' half', ''), sum: matchSummary(S.log, m.tracked, h) })),
+    { label: 'Total', sum: matchSummary(S.log, m.tracked) }];
+  const cell = (r) => `${frac(r)}<small>${pct(r)}</small>`;
+  const row = (label, fn) => `<tr><th>${label}</th>${cols.map((c) => `<td>${fn(c.sum)}</td>`).join('')}</tr>`;
+  const head = `<tr><th></th>${cols.map((c) => `<th>${c.label}</th>`).join('')}</tr>`;
+  let html = `<div class="stats-score"><span>Us <b>${formatScore(cols.at(-1).sum.score.us)}</b></span><span>${esc(m.opposition || 'Them')} <b>${formatScore(cols.at(-1).sum.score.them)}</b></span></div>
+    <h3>Attacks</h3><div class="scroll"><table class="stats-table">${head}
+      ${row('Attacks', (s) => s.attacks.attacks)}
+      ${row('Scores / attacks', (s) => cell(s.attacks.conversion))}
+      ${row('Died without a shot', (s) => s.attacks.noShot)}
+      ${row('Shots from play', (s) => cell(s.shots.fromPlay))}
+      ${row('Shots from frees', (s) => cell(s.shots.fromFree))}
+      ${row('Wides', (s) => s.attacks.byOutcome.wide)}
+    </table></div>`;
+  if (m.tracked.kickouts_ours) {
+    html += `<h3>Our kickouts</h3><div class="scroll"><table class="stats-table">${head}
+      ${row('Kept', (s) => cell(s.kickoutsOurs.kept))}
+      ${row('Clean / break / out', (s) => `${s.kickoutsOurs.clean} / ${s.kickoutsOurs.break} / ${s.kickoutsOurs.out}`)}
+    </table></div>`;
+  }
+  if (m.tracked.kickouts_theirs) {
+    html += `<h3>Their kickouts</h3><div class="scroll"><table class="stats-table">${head}
+      ${row('We won', (s) => cell(s.kickoutsTheirs.weWon))}
+      ${row('Clean / break / out', (s) => `${s.kickoutsTheirs.clean} / ${s.kickoutsTheirs.break} / ${s.kickoutsTheirs.out}`)}
+    </table></div>`;
+  }
+  $('#statsTables').innerHTML = html;
+
+  // Won / total by zone, from our point of view
+  const total = cols.at(-1).sum;
+  const grid = (title, k) => {
+    if (!k) return '';
+    const depths = ['long', 'mid', 'short'];
+    const widths = ['left', 'centre', 'right'];
+    return `<div class="zone-grid"><h3>${title}</h3><table><tr><th></th>${widths.map((w) => `<th>${w}</th>`).join('')}</tr>
+      ${depths.map((d) => `<tr><th>${d}</th>${widths.map((w) => { const z = k.zones[`${d}-${w}`]; return `<td>${z.total ? `${z.weWon}/${z.total}` : '–'}</td>`; }).join('')}</tr>`).join('')}</table></div>`;
+  };
+  $('#statsZones').innerHTML = `<p class="muted small">Kickouts by zone: we won / total</p><div class="zone-grids">${grid('Ours', total.kickoutsOurs)}${grid('Theirs', total.kickoutsTheirs)}</div>`;
+
+  if (!statsPitch) statsPitch = createPitch($('#statsPitch'), { onTap: () => {} });
+  statsPitch.render({ dir: 'right', mode: 'attack', shots: shotList(S.log), kickouts: [], koTeam: 'ours', koZones: {}, pending: null });
+}
+
+function setView(view) {
+  const stats = view === 'stats';
+  $('#statsView').hidden = !stats;
+  document.querySelector('.live-main').hidden = stats;
+  $('#viewToggle').textContent = stats ? 'Back to logging' : 'Stats';
+  $('#viewToggle').classList.toggle('on', stats);
+  renderStatsView();
+}
+
+// Flick left / right anywhere except on the pitch to switch screens.
+{
+  let sx = null;
+  let sy = 0;
+  $('#live').addEventListener('touchstart', (e) => {
+    sx = e.target.closest('svg.pitch, input, select, textarea') ? null : e.touches[0].clientX;
+    sy = e.touches[0].clientY;
+  }, { passive: true });
+  $('#live').addEventListener('touchend', (e) => {
+    if (sx == null) return;
+    const dx = e.changedTouches[0].clientX - sx;
+    const dy = e.changedTouches[0].clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy)) setView(dx < 0 ? 'stats' : 'log');
+  }, { passive: true });
 }
 
 function renderClock() {
@@ -582,6 +636,7 @@ document.addEventListener('click', (e) => {
     saveMeta(); renderClock();
   } else if (d.nudge) { S.meta = { ...S.meta, clock: Clock.nudge(S.meta.clock, Number(d.nudge), now()) }; saveMeta(); renderClock(); }
   else if (b.id === 'nextHalf') openSheet({ kind: 'half' });
+  else if (b.id === 'viewToggle') setView($('#statsView').hidden ? 'stats' : 'log');
   else if (b.id === 'flip') { S.meta = { ...S.meta, dir: S.meta.dir === 'right' ? 'left' : 'right' }; saveMeta(); render(); }
   else if (b.id === 'openEvents') openSheet({ kind: 'events' });
   else if (b.id === 'openExport') openSheet({ kind: 'export' });

@@ -45,8 +45,6 @@ function markings(g, cfg) {
     el('path', { d: `M ${W / 2 - r} ${gy} A ${r} ${r} 0 0 ${s > 0 ? 0 : 1} ${W / 2 + r} ${gy}`, class: 'arc', 'clip-path': 'url(#arc-clip)' }, g);
   }
   el('rect', { x: 0, y: 0, width: W, height: L, class: 'line' }, g);
-  // Attack start line (provisional: our 45)
-  line(cfg.ATTACK_START_LINE_M, 'attack-line');
 }
 
 export function createPitch(container, { onTap }) {
@@ -66,7 +64,8 @@ export function createPitch(container, { onTap }) {
 
   svg.addEventListener('pointerdown', (e) => {
     const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
-    if (pt.x < -1 || pt.x > L + 1 || pt.y < -1 || pt.y > W + 1) return;
+    // Taps just off the pitch (e.g. a kickout over the sideline) snap to the line.
+    if (pt.x < -M || pt.x > L + M || pt.y < -M || pt.y > W + M) return;
     onTap(fromView(pt.x, pt.y, dir, cfg));
   });
 
@@ -99,17 +98,23 @@ export function createPitch(container, { onTap }) {
       const team = view.koTeam;
       const fromGoal = (d) => (team === 'ours' ? d : L - d);
       const depthEdges = [0, cfg.KICKOUT.midStartM, longStartM(cfg), L];
-      for (const d of [cfg.KICKOUT.midStartM, longStartM(cfg)]) el('line', { x1: 0, y1: fromGoal(d), x2: W, y2: fromGoal(d), class: 'zone-line' }, zoneLines);
-      for (const f of [1 / 3, 2 / 3]) el('line', { x1: W * f, y1: 0, x2: W * f, y2: L, class: 'zone-line' }, zoneLines);
+      // Zone lines and won/total counts only when asked (kept off the logging screen)
+      if (view.showZones) for (const d of [cfg.KICKOUT.midStartM, longStartM(cfg)]) el('line', { x1: 0, y1: fromGoal(d), x2: W, y2: fromGoal(d), class: 'zone-line' }, zoneLines);
+      if (view.showZones) for (const f of [1 / 3, 2 / 3]) el('line', { x1: W * f, y1: 0, x2: W * f, y2: L, class: 'zone-line' }, zoneLines);
       for (const k of view.kickouts) {
         if (k.x == null) continue;
         const won = kickoutWeWon(k);
-        const clean = outcomeDef('kickout', k.outcome).contest === 'clean';
+        const contest = outcomeDef('kickout', k.outcome).contest;
+        if (contest === 'out') {
+          el('path', { d: `M ${k.x - 1.4} ${k.y - 1.4} L ${k.x + 1.4} ${k.y + 1.4} M ${k.x - 1.4} ${k.y + 1.4} L ${k.x + 1.4} ${k.y - 1.4}`, class: 'ko-out' }, marks);
+          continue;
+        }
+        const clean = contest === 'clean';
         el('circle', { cx: k.x, cy: k.y, r: 1.6, class: `ko ${won ? 'won' : 'lost'} ${clean ? 'clean' : 'break'}` }, marks);
       }
       ZONE_DEPTHS.forEach((depth, di) => ZONE_WIDTHS.forEach((width, wi) => {
         const z = view.koZones[`${depth}-${width}`];
-        if (!z?.total) return;
+        if (!view.showZones || !z?.total) return;
         const mid = (depthEdges[di] + depthEdges[di + 1]) / 2;
         const acrossFrac = (wi + 0.5) / 3;
         const x = team === 'ours' ? W * acrossFrac : W * (1 - acrossFrac);

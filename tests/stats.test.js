@@ -110,3 +110,16 @@ test('untracked kickouts come back as null, not zero', () => {
   assert.equal(s.kickoutsOurs, null);
   assert.equal(s.kickoutsTheirs.total, 0);
 });
+
+test('out-of-play kickouts are lost for the kicker and counted separately', () => {
+  const { log, mk } = makeLog();
+  mk('kickout', 'lost_out', { team: 'ours', x: 0, y: 50 });
+  mk('kickout', 'lost_out', { team: 'theirs', x: 85, y: 90 });
+  mk('kickout', 'won_break', { team: 'ours', x: 40, y: 50 });
+  const ours = kickoutSummary(log, 'ours');
+  assert.deepEqual(ours.kept, { n: 1, d: 2, pct: 50 });
+  assert.equal(ours.out, 1);
+  assert.equal(ours.break, 1);
+  assert.equal(ours.clean, 0);
+  assert.deepEqual(kickoutSummary(log, 'theirs').weWon, { n: 1, d: 1, pct: 100 });
+});

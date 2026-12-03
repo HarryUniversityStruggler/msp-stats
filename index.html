@@ -72,6 +72,7 @@
         </div>
       </div>
       <div class="tools">
+        <button id="viewToggle" class="small view-toggle">Stats</button>
         <button id="flip" class="small">Flip ends</button>
         <button id="openEvents" class="small">Events</button>
         <button id="openExport" class="small">Export</button>
@@ -88,9 +89,20 @@
       <aside class="panel">
         <nav id="tabs" class="tabs"></nav>
         <div id="panelBody"></div>
-        <div id="liveStats" class="live-stats"></div>
       </aside>
     </main>
+
+    <!-- Second screen: quick view of the stats -->
+    <section id="statsView" class="stats-view" hidden>
+      <div class="stats-left">
+        <div id="statsTables"></div>
+      </div>
+      <div class="stats-right">
+        <h3>Shot map</h3>
+        <div id="statsPitch" class="mini-pitch"></div>
+        <div id="statsZones"></div>
+      </div>
+    </section>
   </section>
 
   <dialog id="sheet" class="sheet"></dialog>
