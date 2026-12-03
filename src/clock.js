@@ -63,3 +63,20 @@ export function formatClock(ms, half, cfg = CONFIG) {
 export function matchMinute(ms) {
   return Math.floor(ms / 60000);
 }
+
+// Match time since an event happened (e.g. the last score), counting
+// across half time: the rest of that half, any full halves since, and
+// the time so far in this half. Null if there's no event.
+export function msSince(ev, c, now, cfg = CONFIG) {
+  if (!ev) return null;
+  const current = elapsedMs(c, now);
+  if (ev.half === c.half) return Math.max(0, current - ev.timeMs);
+  let total = Math.max(0, halfLengthMs(ev.half, cfg) - ev.timeMs) + current;
+  for (let h = ev.half + 1; h < c.half; h++) total += halfLengthMs(h, cfg);
+  return total;
+}
+
+export function formatDuration(ms) {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}

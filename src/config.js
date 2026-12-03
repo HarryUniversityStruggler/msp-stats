@@ -9,6 +9,9 @@ export const CONFIG = Object.freeze({
 
   // Our team's name, shown everywhere instead of "us".
   TEAM_NAME: 'MSP',
+  // Default team colours [main, second]; both can be changed before each match.
+  TEAM_COLOURS: Object.freeze(['#d71920', '#ffffff']),
+  OPP_COLOURS: Object.freeze(['#1f4fa8', '#ffffff']),
 
   // Pitch size in metres. Real pitches vary (130-145 x 80-90).
   PITCH: Object.freeze({ lengthM: 140, widthM: 85 }),

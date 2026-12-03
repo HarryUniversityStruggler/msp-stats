@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/config.js';
 import { beyondTwoPointArc, fromView, kickoutZone, toView } from '../src/pitch.js';
-import { elapsedMs, formatClock, newClock, nextHalf, nudge, start, stop } from '../src/clock.js';
+import { elapsedMs, formatClock, formatDuration, msSince, newClock, nextHalf, nudge, start, stop } from '../src/clock.js';
+import { lastScore } from '../src/stats/score.js';
 import { CSV_COLUMNS, eventsToCsv } from '../src/csv.js';
 import { makeLog } from './helpers.js';
 
@@ -57,4 +58,19 @@ test('CSV has one row per event with derived attack numbers', () => {
   assert.equal(row.x, '40.3');
   assert.equal(row.data_format_version, String(CONFIG.DATA_FORMAT_VERSION));
   assert.ok(lines[2].includes('short,left'));
+});
+
+test('time since the last score, for each team, across half time', () => {
+  const { log, mk } = makeLog();
+  mk('attack', 'point', {}, { half: 1, timeMs: 30 * 60000 });
+  mk('attack', 'wide', {}, { half: 1, timeMs: 33 * 60000 }); // a miss doesn't reset it
+  mk('opp_score', 'point', {}, { half: 1, timeMs: 10 * 60000 });
+  mk('opp_score', 'point', { delta: -1 }, { half: 1, timeMs: 20 * 60000 }); // a correction doesn't either
+  const c = { half: 1, runningSince: null, bankedMs: 34 * 60000 };
+  assert.equal(formatDuration(msSince(lastScore(log, 'ours'), c, 0)), '4:00');
+  assert.equal(formatDuration(msSince(lastScore(log, 'theirs'), c, 0)), '24:00');
+  // 2nd half, 3 minutes in: 5 left of the 1st half + 3 = 8
+  const c2 = { half: 2, runningSince: null, bankedMs: 3 * 60000 };
+  assert.equal(formatDuration(msSince(lastScore(log, 'ours'), c2, 0)), '8:00');
+  assert.equal(msSince(lastScore([], 'ours'), c2, 0), null);
 });

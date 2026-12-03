@@ -5,7 +5,7 @@ import { CONFIG } from '../config.js';
 import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWon, missingDetails, outcomeDef } from '../events.js';
 import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, sortEvents, updateEvent } from '../log.js';
 import * as Clock from '../clock.js';
-import { matchSummary, formatScore, shotList, oppScore } from '../stats/index.js';
+import { matchSummary, formatScore, shotList, oppScore, lastScore } from '../stats/index.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
 import { loadEvents, loadMatches, loadSquad, saveEvent, saveMatch, saveSquad } from '../db.js';
 import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, squadToCsv } from '../squad.js';
@@ -29,6 +29,7 @@ const S = {
   sheet: null, // what the dialog is showing: { kind, id? }
   squad: [], // the long list, saved on the device
   subMode: null, // making a sub: { onId, blood }
+  lastColours: null, // MSP colours used last match
   picks: {}, // setup screen: { playerId: { role: 'start'|'sub'|'out', number } }
 };
 
@@ -63,6 +64,7 @@ async function boot() {
   S.squad = sortSquad(await loadSquad().catch(() => []));
   const lastWithTeam = matches.filter((m) => m.lineup?.length).sort((a, b) => b.createdAt - a.createdAt)[0];
   for (const p of lastWithTeam?.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
+  S.lastColours = matches.filter((m) => m.colours).sort((a, b) => b.createdAt - a.createdAt)[0]?.colours.us ?? null;
   const open = matches.filter((m) => m.status === 'live').sort((a, b) => b.createdAt - a.createdAt)[0];
   if (open) showResume(open);
   else showSetup();
@@ -76,8 +78,24 @@ function showSetup() {
       <span>${m.label}${m.locked ? ' <em>always on</em>' : ''}${m.available ? '' : ' <em>coming later</em>'}</span>
     </label>`).join('');
   renderTeamPick();
+  const [u1, u2] = S.lastColours ?? CONFIG.TEAM_COLOURS;
+  const [t1, t2] = CONFIG.OPP_COLOURS;
+  Object.entries({ cUs1: u1, cUs2: u2, cThem1: t1, cThem2: t2 }).forEach(([id, v]) => { $(`#${id}`).value = v; });
+  $('#setUsName').textContent = CONFIG.TEAM_NAME;
+  paintSetupSwatches();
   show('setup');
 }
+
+// Two-colour swatch: main colour top-left, second colour bottom-right.
+function paintSwatch(el, [c1, c2]) {
+  el.style.setProperty('--c1', c1);
+  el.style.setProperty('--c2', c2);
+}
+function paintSetupSwatches() {
+  paintSwatch($('#swSetUs'), [$('#cUs1').value, $('#cUs2').value]);
+  paintSwatch($('#swSetThem'), [$('#cThem1').value, $('#cThem2').value]);
+}
+for (const id of ['cUs1', 'cUs2', 'cThem1', 'cThem2']) $(`#${id}`).addEventListener('input', paintSetupSwatches);
 
 // ---------- match-day team (setup screen) ----------
 const ROLES = [['out', 'Out'], ['start', 'Start'], ['sub', 'Sub']];
@@ -155,6 +173,7 @@ $('#setupForm').addEventListener('submit', (e) => {
   S.meta = {
     id: newId(),
     lineup,
+    colours: { us: [$('#cUs1').value, $('#cUs2').value], them: [$('#cThem1').value, $('#cThem2').value] },
     createdAt: now(),
     status: 'live',
     opposition: $('#fOpp').value.trim(),
@@ -355,6 +374,8 @@ function render() {
   $('#scoreThem').textContent = formatScore(sum.score.them);
   $('#oppName').textContent = them();
   $('#usName').textContent = US;
+  paintSwatch($('#swUs'), m.colours?.us ?? CONFIG.TEAM_COLOURS);
+  paintSwatch($('#swThem'), m.colours?.them ?? CONFIG.OPP_COLOURS);
   renderClock();
 
   if (!tabs().some(([k]) => k === S.mode)) S.mode = 'attack';
@@ -466,6 +487,11 @@ function renderClock() {
   $('#clockTime').textContent = Clock.formatClock(Clock.elapsedMs(c, now()), c.half);
   $('#clockToggle').textContent = Clock.isRunning(c) ? 'Pause' : 'Start';
   $('#clockToggle').classList.toggle('primary', !Clock.isRunning(c));
+  // Time since each team last scored
+  for (const [team, id] of [['ours', '#sinceUs'], ['theirs', '#sinceThem']]) {
+    const ms = Clock.msSince(lastScore(S.log, team), c, now());
+    $(id).textContent = ms == null ? 'no score yet' : `last score ${Clock.formatDuration(ms)} ago`;
+  }
 }
 setInterval(() => S.meta && !$('#live').hidden && renderClock(), 500);
 
@@ -545,6 +571,16 @@ function renderSheet() {
       ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
       <label class="toggle inline"><input type="checkbox" id="flipNext" checked><span>Flip ends for the next half</span></label>
       <div class="row end"><button data-close>Cancel</button><button class="primary" data-confirm-half>Go to ${esc(Clock.halfLabel(c.half + 1))}</button></div>`;
+  } else if (sh.kind === 'opp') {
+    d.innerHTML = `<h2>${esc(them())} scored</h2>
+      <div class="outs opp-big">
+        <button class="out score" data-opp="point" data-delta="1">Point</button>
+        <button class="out score" data-opp="two_point" data-delta="1">2-pointer</button>
+        <button class="out score" data-opp="goal" data-delta="1">Goal</button>
+      </div>
+      <h3>Correct a mistake</h3>
+      <div class="row"><button data-opp="point" data-delta="-1">Take off 1 point</button><button data-opp="goal" data-delta="-1">Take off a goal</button></div>
+      <div class="row end"><button data-close>Cancel</button></div>`;
   } else if (sh.kind === 'squad') {
     const rows = sortSquad(S.squad).map((p) => `<div class="sq-row">
       <input type="number" inputmode="numeric" data-sq="${p.id}" data-field="number" value="${p.number ?? ''}" placeholder="No." aria-label="Usual number">
@@ -630,10 +666,12 @@ document.addEventListener('click', (e) => {
     logEvent({ type: 'kickout', team: S.mode, outcome: kickoutOutcome(S.mode, we === '1', contest), x: S.pending.x, y: S.pending.y });
     S.pending = blankPending();
     render();
-  } else if (d.opp) {
+  } else if (b.id === 'oppScoreBtn') openSheet({ kind: 'opp' });
+  else if (d.opp) {
     const delta = Number(d.delta);
     const s = oppScore(S.log);
     if (delta < 0 && (d.opp === 'goal' ? s.goals : s.points) < 1) return;
+    if (inSheet) closeSheet();
     logEvent({ type: 'opp_score', outcome: d.opp, delta });
   } else if (b.id === 'undo') { const last = lastActive(S.log); if (last) removeEvent(last.id); }
   else if (b.id === 'clockToggle') {

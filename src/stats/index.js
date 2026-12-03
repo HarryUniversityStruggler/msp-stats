@@ -20,7 +20,7 @@ export function matchSummary(log, tracked = {}, half = 'all', cfg = CONFIG) {
   };
 }
 
-export { ourScore, oppScore, formatScore } from './score.js';
+export { ourScore, oppScore, formatScore, lastScore } from './score.js';
 export { attackSummary } from './attacks.js';
 export { shotList, shotSummary } from './shots.js';
 export { kickoutSummary } from './kickouts.js';

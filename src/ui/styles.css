@@ -59,12 +59,21 @@ input, select { font: inherit; font-size: 16px; min-height: 44px; padding: 0 10p
 .clock { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .clock .half { font-size: 13px; opacity: .8; }
 .clock .time { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 4.5ch; white-space: nowrap; }
-.scores { display: flex; gap: 18px; margin-left: auto; align-items: center; }
-.team { display: grid; grid-template-columns: auto auto; align-items: baseline; column-gap: 8px; }
-.team span { font-size: 13px; opacity: .8; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.team strong { font-size: 24px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.opp-btns { grid-column: 1 / -1; display: flex; gap: 4px; margin-top: 4px; }
-.opp-btns button { min-height: 34px; padding: 0 8px; font-size: 13px; border-radius: 8px; }
+/* Scoreboard: two cards, team colours, time since last score */
+.scores { display: flex; gap: 8px; margin-left: auto; align-items: stretch; }
+.score-card { display: grid; justify-items: start; align-content: center; gap: 0; min-width: 9.5em; padding: 6px 12px; border-radius: 12px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18); color: var(--bar-ink); text-align: left; line-height: 1.15; }
+button.score-card { min-height: 0; }
+.score-card .tname { display: flex; align-items: center; gap: 6px; font-size: 13px; opacity: .9; max-width: 12em; white-space: nowrap; overflow: hidden; }
+.score-card .tname > span:not(.swatch):not(.plus) { overflow: hidden; text-overflow: ellipsis; }
+.score-card strong { font-size: 24px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.score-card small { font-size: 11px; opacity: .75; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.score-card .plus { margin-left: auto; padding-left: 6px; font-weight: 700; font-size: 16px; color: var(--accent); }
+.swatch { --c1: #888; --c2: #fff; display: inline-block; flex: none; width: 16px; height: 16px; border-radius: 4px; background: linear-gradient(135deg, var(--c1) 50%, var(--c2) 50%); box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+.colours { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 10px 0 4px; }
+.colour-pick { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.colour-pick .swatch { width: 28px; height: 28px; border-radius: 7px; }
+.colour-pick input[type=color] { width: 48px; min-height: 40px; padding: 2px; cursor: pointer; }
+.opp-big .out { min-height: 64px; font-size: 18px; }
 .tools { display: flex; gap: 8px; }
 
 .live-main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; min-height: 0; }

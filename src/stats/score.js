@@ -38,3 +38,12 @@ export function oppScore(log, cfg = CONFIG) {
 export function formatScore(s) {
   return `${s.goals}-${String(s.points).padStart(2, '0')} (${s.total})`;
 }
+
+// The most recent score by a team ('ours' or 'theirs'), or null.
+// For the opposition only + button presses count (a − is a correction).
+export function lastScore(log, team) {
+  const scores = activeEvents(log).filter((ev) => (team === 'ours'
+    ? ev.type === 'attack' && outcomeDef('attack', ev.outcome).score
+    : ev.type === 'opp_score' && ev.delta > 0));
+  return scores.reduce((best, ev) => (!best || ev.half > best.half || (ev.half === best.half && ev.timeMs >= best.timeMs) ? ev : best), null);
+}

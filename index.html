@@ -23,6 +23,13 @@
           <select id="fComp"><option>League</option><option>Championship</option><option>Challenge</option></select>
         </label>
       </div>
+      <h2>Team colours</h2>
+      <div class="colours">
+        <label class="colour-pick"><span class="swatch" id="swSetUs"></span><span id="setUsName">MSP</span>
+          <input type="color" id="cUs1" aria-label="Main colour"><input type="color" id="cUs2" aria-label="Second colour"></label>
+        <label class="colour-pick"><span class="swatch" id="swSetThem"></span><span>Opposition</span>
+          <input type="color" id="cThem1" aria-label="Opposition main colour"><input type="color" id="cThem2" aria-label="Opposition second colour"></label>
+      </div>
       <h2>Match-day team</h2>
       <p id="teamCount" class="muted"></p>
       <div id="teamPick" class="team-pick"></div>
@@ -59,17 +66,16 @@
         <button id="nextHalf" class="small">Next half</button>
       </div>
       <div class="scores">
-        <div class="team us"><span id="usName">MSP</span><strong id="scoreUs"></strong></div>
-        <div class="team them">
-          <span id="oppName"></span><strong id="scoreThem"></strong>
-          <div class="opp-btns">
-            <button data-opp="goal" data-delta="-1" aria-label="Opposition goal minus">G−</button>
-            <button data-opp="goal" data-delta="1">G+</button>
-            <button data-opp="point" data-delta="-1" aria-label="Opposition point minus">P−</button>
-            <button data-opp="point" data-delta="1">P+</button>
-            <button data-opp="two_point" data-delta="1">2P+</button>
-          </div>
+        <div class="score-card us">
+          <span class="tname"><span class="swatch" id="swUs"></span><span id="usName">MSP</span></span>
+          <strong id="scoreUs"></strong>
+          <small id="sinceUs"></small>
         </div>
+        <button class="score-card them" id="oppScoreBtn" aria-label="Add an opposition score">
+          <span class="tname"><span class="swatch" id="swThem"></span><span id="oppName"></span><span class="plus">+</span></span>
+          <strong id="scoreThem"></strong>
+          <small id="sinceThem"></small>
+        </button>
       </div>
       <div class="tools">
         <button id="viewToggle" class="small view-toggle">Stats</button>
