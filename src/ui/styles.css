@@ -206,6 +206,7 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
 .sheet { border: 0; border-radius: 18px; padding: 22px; width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); }
 .sheet::backdrop { background: rgba(0,0,0,.45); }
 .sheet h2 { margin: 0 0 4px; font-size: 22px; }
+.sheet .row + h2 { margin-top: 20px; }
 .sheet h3 { margin: 14px 0 0; font-size: 14px; color: var(--muted); }
 .ev-list { display: grid; gap: 6px; max-height: 55vh; overflow-y: auto; margin-top: 10px; }
 .ev-row { display: flex; justify-content: space-between; gap: 10px; text-align: left; align-items: center; padding: 8px 12px; }

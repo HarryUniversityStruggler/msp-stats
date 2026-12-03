@@ -1,0 +1,513 @@
+// Draws the manager report: 3 landscape A4 pages.
+//   1 Kickouts   2 Shooting   3 Half by half
+// All the numbers come from report-data.js; this file only draws.
+// jsPDF is passed in, so the app can load it lazily (it's ~350 KB).
+
+import { CONFIG, longStartM } from '../config.js';
+import { filterByHalf, activeEvents } from '../log.js';
+import { halfLabel, matchMinute } from '../clock.js';
+import { formatScore, kickoutSummary } from '../stats/index.js';
+import { outcomeDef } from '../events.js';
+import { buildReport, kickoutBattle, keptByDepth, shootingProfile, momentum } from './report-data.js';
+
+const PW = 297; // A4 landscape, mm
+const PH = 210;
+const M = 10; // margin
+const INK = '#1d2630';
+const MUTED = '#6b7682';
+const LINE = '#d5dae0';
+const PAGE_BG = '#f3f5f7';
+const KEPT = '#1a7f37';
+const LOST = '#c62828';
+const GREY = '#8a949e';
+const ORANGE = '#ff9a1f';
+const GRASS = '#e7f2e9';
+
+// ---------- small colour helpers ----------
+function rgb(hex) {
+  const h = hex.replace('#', '');
+  const v = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  return [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16));
+}
+function luminance(hex) {
+  const [r, g, b] = rgb(hex).map((c) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+const textOn = (hex) => (luminance(hex) > 0.45 ? INK : '#ffffff');
+// A colour that shows up on white (for lines and bars): the main colour,
+// else the second, else ink.
+export function inkColour(pair) {
+  return (pair ?? []).find((c) => c && luminance(c) < 0.75) ?? INK;
+}
+
+// Line/bar colours for both teams. If the two clash (e.g. both red),
+// the opposition falls back to their second colour, then to grey/ink.
+const dist = (a, b) => { const p = rgb(a); const q = rgb(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]); };
+export function teamInks(colours) {
+  const us = inkColour(colours.us);
+  const options = [...(colours.them ?? []).filter((c) => c && luminance(c) < 0.75), INK, GREY];
+  const them = options.find((c) => dist(c, us) > 120) ?? GREY;
+  return { us, them };
+}
+
+const pc = (r) => (r && r.pct != null ? `${r.pct}%` : '-');
+const nd = (r) => (r && r.d ? `${r.n}/${r.d}` : '-');
+const ndp = (r) => (r && r.d ? `${r.n}/${r.d} (${r.pct}%)` : '-');
+
+// ---------- drawing kit bound to one jsPDF doc ----------
+function kit(doc) {
+  const fill = (c) => doc.setFillColor(...rgb(c));
+  const draw = (c) => doc.setDrawColor(...rgb(c));
+  const ink = (c) => doc.setTextColor(...rgb(c));
+  const font = (size, style = 'normal') => { doc.setFont('helvetica', style); doc.setFontSize(size); };
+  const text = (s, x, y, opt = {}) => doc.text(String(s), x, y, opt);
+  const box = (x, y, w, h, c, style = 'F') => { fill(c); doc.rect(x, y, w, h, style); };
+  const poly = (pts, closed = false) => {
+    for (let i = 1; i < pts.length; i++) doc.line(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+    if (closed) doc.line(pts.at(-1)[0], pts.at(-1)[1], pts[0][0], pts[0][1]);
+  };
+  const fit = (s, w) => { let t = String(s); while (t.length > 1 && doc.getTextWidth(t) > w) t = t.slice(0, -1); return t === String(s) ? t : `${t.slice(0, -1)}.`; };
+  return { doc, fill, draw, ink, font, text, box, poly, fit };
+}
+
+// Panel: dark title bar, white body. Returns the inner area.
+function panel(k, x, y, w, h, title) {
+  k.box(x, y, w, h, '#ffffff');
+  k.draw(LINE); k.doc.setLineWidth(0.2); k.doc.rect(x, y, w, h, 'S');
+  k.box(x, y, w, 7, INK);
+  k.font(7.5, 'bold'); k.ink('#ffffff');
+  k.text(title.toUpperCase(), x + 3, y + 4.8);
+  return { x: x + 3, y: y + 10, w: w - 6, h: h - 13 };
+}
+
+function notTracked(k, a, what) {
+  k.font(9); k.ink(MUTED);
+  k.text(`${what} weren't tracked this match.`, a.x + a.w / 2, a.y + a.h / 2, { align: 'center' });
+}
+
+// Table: first column is the label, rest right-aligned.
+// rows: [label, ...cells]; opts.widths = fraction per column.
+function table(k, a, head, rows, opts = {}) {
+  const n = head.length;
+  const widths = opts.widths ?? [0.4, ...Array(n - 1).fill(0.6 / (n - 1))];
+  const xs = []; let acc = a.x;
+  for (const f of widths) { xs.push(acc); acc += f * a.w; }
+  const rh = opts.rowH ?? 6.2;
+  let y = a.y;
+  if (head.some(Boolean)) {
+    k.font(7, 'bold'); k.ink(MUTED);
+    head.forEach((h, i) => (i === 0 ? k.text(h, xs[0], y + 3) : k.text(h, xs[i] + widths[i] * a.w - 1, y + 3, { align: 'right' })));
+    y += 4.5;
+  } else y -= 2;
+  k.draw(LINE); k.doc.setLineWidth(0.2);
+  rows.forEach((r, ri) => {
+    if (ri % 2 === 0) k.box(a.x, y, a.w, rh, '#f7f8fa');
+    const bold = opts.boldLast && ri === rows.length - 1;
+    k.font(8.5, bold ? 'bold' : 'normal');
+    r.forEach((c, i) => {
+      k.ink(i === 0 ? INK : (opts.colColours?.[i] ?? INK));
+      if (i === 0) k.text(k.fit(c, widths[0] * a.w - 2), xs[0] + 1, y + rh / 2 + 1.3);
+      else k.text(String(c), xs[i] + widths[i] * a.w - 1, y + rh / 2 + 1.3, { align: 'right' });
+    });
+    y += rh;
+  });
+  return y;
+}
+
+function header(k, R, pageNo, pageName) {
+  const { doc } = k;
+  k.box(0, 0, PW, PH, PAGE_BG);
+  k.box(0, 0, PW, 24, INK);
+  // thin team-colour strip under the band
+  k.box(0, 24, PW / 2, 1.4, R.colours.us[0]);
+  k.box(PW / 2, 24, PW / 2, 1.4, R.colours.them[0]);
+  k.font(17, 'bold'); k.ink('#ffffff');
+  k.text(R.title.toUpperCase(), M, 11);
+  k.font(8.5); k.ink('#b9c2cc');
+  k.text([R.subtitle, `${R.stage} report`].filter(Boolean).join('  ·  '), M, 18);
+  // page pill
+  k.font(7.5, 'bold');
+  const pill = `${pageNo} of 3  ·  ${pageName.toUpperCase()}`;
+  const pw = doc.getTextWidth(pill) + 8;
+  k.fill('#34414e'); doc.roundedRect(158 - pw / 2, 8, pw, 7, 3.5, 3.5, 'F');
+  k.ink('#ffffff'); k.text(pill, 158, 12.6, { align: 'center' });
+  // score boxes
+  const bw = 44;
+  [[R.us, R.score.us, R.colours.us], [R.them, R.score.them, R.colours.them]].forEach(([name, score, cols], i) => {
+    const x = PW - M - bw * 2 - 3 + i * (bw + 3);
+    k.box(x, 4, bw, 16, cols[0]);
+    if (cols[1]) k.box(x, 4, 1.6, 16, cols[1]);
+    k.ink(textOn(cols[0]));
+    k.font(7, 'bold'); k.text(k.fit(name.toUpperCase(), bw - 6), x + bw / 2, 9, { align: 'center' });
+    k.font(12, 'bold'); k.text(score, x + bw / 2, 16.5, { align: 'center' });
+  });
+}
+
+function footer(k, R, line) {
+  k.box(0, PH - 9, PW, 9, INK);
+  k.font(7.5); k.ink('#d9dee4');
+  k.text(line, M, PH - 3.6);
+  k.ink('#8d99a6');
+  k.text(`MSP Stats  ·  ${new Date().toLocaleString('en-IE', { dateStyle: 'medium', timeStyle: 'short' })}`, PW - M, PH - 3.6, { align: 'right' });
+}
+
+// ---------- pitch drawing (vertical, kicker's / our goal at the bottom) ----------
+// toPage(a, d): a = metres across from the left, d = metres from the bottom goal line.
+function pitchOutline(k, ox, oy, s, cfg, opts = {}) {
+  const { lengthM: L, widthM: W } = cfg.PITCH;
+  const len = opts.lengthShown ?? L; // metres drawn up from the bottom line
+  const top = opts.flip ? true : false; // flip: goal at the top instead (shot map)
+  const P = (a, d) => [ox + a * s, top ? oy + d * s : oy + len * s - d * s];
+  const { doc } = k;
+  k.fill(GRASS); doc.rect(ox, oy, W * s, len * s, 'F');
+  k.draw('#9fb8a6'); doc.setLineWidth(0.25);
+  doc.rect(ox, oy, W * s, len * s, 'S');
+  const hline = (d) => { if (d <= len) k.poly([P(0, d), P(W, d)]); };
+  const lines = [13, 20, 45, 65, L / 2, L - 65, L - 45, L - 20, L - 13].filter((d, i, arr) => arr.indexOf(d) === i);
+  for (const d of lines) hline(d);
+  const ends = len >= L ? [0, L] : [0];
+  for (const g of ends) {
+    const dir = g === 0 ? 1 : -1;
+    const rect = (half, depth) => k.poly([P(W / 2 - half, g), P(W / 2 - half, g + dir * depth), P(W / 2 + half, g + dir * depth), P(W / 2 + half, g)]);
+    rect(7, 4.5); rect(9.5, 13);
+    // 13 m arc beyond the 20 m line
+    const arc = [];
+    for (let t = 0; t <= 180; t += 10) {
+      const a = W / 2 + 13 * Math.cos((t * Math.PI) / 180);
+      const d = 20 + 13 * Math.sin((t * Math.PI) / 180);
+      arc.push(P(a, g === 0 ? d : L - d));
+    }
+    k.poly(arc);
+    // 40 m two-point arc, only the part beyond the 20 m line
+    const R2 = cfg.TWO_POINT_ARC_M;
+    const t0 = Math.asin(20 / R2);
+    const two = [];
+    for (let i = 0; i <= 40; i++) {
+      const t = t0 + ((Math.PI - 2 * t0) * i) / 40;
+      const a = W / 2 + R2 * Math.cos(t);
+      if (a < 0 || a > W) continue;
+      const d = R2 * Math.sin(t);
+      two.push(P(a, g === 0 ? d : L - d));
+    }
+    k.draw('#d08a2a'); doc.setLineDashPattern([0.8, 0.8], 0); k.poly(two); doc.setLineDashPattern([], 0); k.draw('#9fb8a6');
+    // posts
+    k.fill('#2d6a3e');
+    for (const off of [-3.25, 3.25]) { const [px, py] = P(W / 2 + off, g); doc.circle(px, py, 0.7, 'F'); }
+  }
+  return P;
+}
+
+function marker(k, kind, x, y, r = 1.3) {
+  const { doc } = k;
+  doc.setLineWidth(0.35);
+  if (kind === 'kept') { k.fill(KEPT); k.draw('#0d4d20'); doc.circle(x, y, r, 'FD'); }
+  else if (kind === 'lost') { k.fill('#ffffff'); k.draw(LOST); doc.setLineWidth(0.5); doc.circle(x, y, r, 'FD'); }
+  else if (kind === 'out') { k.draw(GREY); doc.setLineWidth(0.5); doc.line(x - r, y - r, x + r, y + r); doc.line(x - r, y + r, x + r, y - r); }
+  else if (kind === 'goal') { k.fill('#3ee07a'); k.draw('#063'); doc.circle(x, y, r * 1.25, 'FD'); k.draw('#1a9a4a'); doc.setLineWidth(0.45); doc.circle(x, y, r * 1.25 + 0.9, 'S'); }
+  else if (kind === 'two_point') { k.fill('#3ee07a'); k.draw('#063'); doc.circle(x, y, r, 'FD'); k.fill(ORANGE); doc.circle(x, y, r * 0.5, 'F'); }
+  else if (kind === 'point') { k.fill('#3ee07a'); k.draw('#063'); doc.circle(x, y, r, 'FD'); }
+  else if (kind === 'blocked') { k.draw(LOST); doc.setLineWidth(0.5); doc.rect(x - r, y - r, 2 * r, 2 * r, 'S'); }
+  else { k.draw(LOST); doc.setLineWidth(0.5); doc.circle(x, y, r, 'S'); } // wide / short
+}
+
+function legend(k, x, y, items) {
+  k.font(7); let cx = x;
+  for (const [kind, label] of items) {
+    const pad = kind === 'goal' ? 1.2 : 0;
+    marker(k, kind, cx + 1.4 + pad, y - 1, 1.1);
+    k.ink(MUTED); k.text(label, cx + 3.6 + 2 * pad, y);
+    cx += 6 + 2 * pad + k.doc.getTextWidth(label);
+  }
+}
+
+// Horizontal split bar: share for us vs them.
+function shareBar(k, x, y, w, h, n, d, cUs, cThem) {
+  if (!d) { k.box(x, y, w, h, '#e9ecef'); return; }
+  const f = n / d;
+  k.box(x, y, w * f, h, cUs);
+  k.box(x + w * f, y, w * (1 - f), h, cThem);
+  k.font(7, 'bold');
+  if (f > 0.12) { k.ink(textOn(cUs)); k.text(`${Math.round(f * 100)}%`, x + 2, y + h / 2 + 1.2); }
+  if (f < 0.88) { k.ink(textOn(cThem)); k.text(`${100 - Math.round(f * 100)}%`, x + w - 2, y + h / 2 + 1.2, { align: 'right' }); }
+}
+
+// ---------- page 1: kickouts ----------
+function pageKickouts(k, R, scope, halves, cfg) {
+  const { us: cUs, them: cThem } = teamInks(R.colours);
+  const tOurs = R.tracked?.kickouts_ours !== false;
+  const tTheirs = R.tracked?.kickouts_theirs !== false;
+  const B = kickoutBattle(scope, 'all', cfg);
+
+  // Battle table
+  let a = panel(k, M, 30, 104, 62, 'Kickout battle');
+  const rows = [
+    ['Kickouts taken', tOurs ? B.us.taken : '-', tTheirs ? B.them.taken : '-'],
+    ['Kept (retention)', tOurs ? ndp(B.us.kept) : '-', tTheirs ? ndp(B.them.kept) : '-'],
+    ['Won off the other team', tTheirs ? nd(B.us.oppWon) : '-', tOurs ? nd(B.them.oppWon) : '-'],
+    ['Kicked out of play', tOurs ? B.us.out : '-', tTheirs ? B.them.out : '-'],
+    ['Total restarts won', ndp(B.us.totalWon), ndp(B.them.totalWon)],
+  ];
+  let y = table(k, a, ['', R.us, R.them], rows, { widths: [0.44, 0.28, 0.28], boldLast: true, colColours: [INK, cUs, cThem] });
+  k.font(7); k.ink(MUTED); k.text('Share of all restarts won', a.x, y + 5);
+  shareBar(k, a.x + 36, y + 2, a.w - 36, 5, B.us.totalWon.n, B.total, cUs, cThem);
+
+  // By half
+  a = panel(k, M, 96, 104, 46, 'Kickouts by half');
+  const hRows = halves.map((h) => {
+    const b = kickoutBattle(scope, h, cfg);
+    return [halfLabel(h), tOurs ? ndp(b.us.kept) : '-', tTheirs ? ndp(b.them.kept) : '-', b.total ? `${b.us.totalWon.pct}%` : '-'];
+  });
+  if (halves.length > 1) hRows.push(['Total', tOurs ? ndp(B.us.kept) : '-', tTheirs ? ndp(B.them.kept) : '-', B.total ? `${B.us.totalWon.pct}%` : '-']);
+  table(k, a, ['', `${R.us} kept`, `${R.them} kept`, `${R.us} share`], hRows, { widths: [0.25, 0.27, 0.27, 0.21], boldLast: halves.length > 1, rowH: 5.6 });
+
+  // Kept by depth
+  a = panel(k, M, 146, 104, 49, 'Kept by length');
+  const dOurs = keptByDepth(scope, 'ours', 'all', cfg);
+  const dTheirs = keptByDepth(scope, 'theirs', 'all', cfg);
+  const depthName = { short: `Short (<${cfg.KICKOUT.midStartM} m)`, mid: 'Mid', long: `Long (${longStartM(cfg)} m+)` };
+  k.font(7, 'bold'); k.ink(MUTED);
+  k.text(R.us, a.x + 30, a.y + 2); k.text(R.them, a.x + 30 + (a.w - 30) / 2 + 1, a.y + 2);
+  ['short', 'mid', 'long'].forEach((z, i) => {
+    const yy = a.y + 5 + i * 10.5;
+    k.font(8); k.ink(INK); k.text(depthName[z], a.x, yy + 3.6);
+    [[dOurs[z], cUs, tOurs], [dTheirs[z], cThem, tTheirs]].forEach(([r, c, on], j) => {
+      const bx = a.x + 30 + j * ((a.w - 30) / 2 + 1);
+      const bw = (a.w - 30) / 2 - 15;
+      k.box(bx, yy, bw, 5, '#e9ecef');
+      if (on && r.d) k.box(bx, yy, (bw * r.n) / r.d, 5, c);
+      k.font(7.5); k.ink(INK);
+      k.text(on ? (r.d ? `${r.n}/${r.d}` : '-') : 'n/t', bx + bw + 1.5, yy + 3.7);
+    });
+  });
+
+  // Landing maps
+  const maps = [['ours', `${R.us} kickouts`, tOurs], ['theirs', `${R.them} kickouts`, tTheirs]];
+  maps.forEach(([team, title, on], i) => {
+    const x = 118 + i * 86;
+    const p = panel(k, x, 30, 83, 165, `${title} - where they landed`);
+    if (!on) { notTracked(k, p, 'Their kickouts'); return; }
+    const { lengthM: L, widthM: W } = cfg.PITCH;
+    const s = Math.min(p.w / W, (p.h - 10) / L);
+    const ox = p.x + (p.w - W * s) / 2;
+    const P = pitchOutline(k, ox, p.y, s, cfg);
+    // zone lines from the kicker's goal
+    k.draw('#5a6b7a'); k.doc.setLineWidth(0.35); k.doc.setLineDashPattern([1.5, 1], 0);
+    for (const d of [cfg.KICKOUT.midStartM, longStartM(cfg)]) k.poly([P(0, d), P(W, d)]);
+    k.doc.setLineDashPattern([], 0);
+    k.font(6, 'bold'); k.ink('#5a6b7a');
+    k.text('SHORT', P(W, 2)[0] - 1, P(W, 2)[1], { align: 'right' });
+    k.text('MID', P(W, cfg.KICKOUT.midStartM + 2)[0] - 1, P(W, cfg.KICKOUT.midStartM + 2)[1], { align: 'right' });
+    k.text('LONG', P(W, longStartM(cfg) + 2)[0] - 1, P(W, longStartM(cfg) + 2)[1], { align: 'right' });
+    const evs = R.kickouts[team];
+    for (const ev of evs) {
+      if (ev.x == null) continue;
+      const d = team === 'ours' ? ev.y : L - ev.y;
+      const acr = team === 'ours' ? ev.x : W - ev.x;
+      const def = outcomeDef('kickout', ev.outcome);
+      const [px, py] = P(acr, d);
+      marker(k, def.contest === 'out' ? 'out' : def.won ? 'kept' : 'lost', px, py, 1.4);
+    }
+    const noSpot = evs.filter((e) => e.x == null).length;
+    const below = p.y + L * s + 6;
+    legend(k, p.x, below, [['kept', 'Kept'], ['lost', 'Lost'], ['out', 'Out']]);
+    k.font(6.5); k.ink(MUTED);
+    k.text(`Kicked from the bottom${noSpot ? `  ·  ${noSpot} not placed` : ''}`, p.x + p.w, below, { align: 'right' });
+    const ks = kickoutSummary(scope, team, 'all', cfg);
+    k.font(8, 'bold'); k.ink(INK);
+    k.text(`Kept ${ndp(ks.kept)}`, p.x, below + 8);
+    k.font(8); k.ink(MUTED);
+    k.text(`Clean ${ks.clean}  ·  Breaks ${ks.break}  ·  Out ${ks.out}`, p.x + p.w, below + 8, { align: 'right' });
+  });
+
+  footer(k, R, `Kickouts: ${R.us} kept ${ndp(B.us.kept)}  ·  ${R.them} kept ${ndp(B.them.kept)}  ·  ${R.us} won ${ndp(B.us.totalWon)} of all restarts`);
+}
+
+// ---------- page 2: shooting ----------
+function pageShooting(k, R, scope, cfg) {
+  const S = shootingProfile(scope, 'all', cfg);
+  const A = R.total.attacks;
+  const cUs = inkColour(R.colours.us);
+
+  // KPI tiles
+  const tiles = [
+    ['Points per shot', S.ptsPerShot == null ? '-' : S.ptsPerShot.toFixed(2)],
+    ['Shooting accuracy', pc(S.accuracy)],
+    ['Scores from shots', S.shots ? `${S.scores}/${S.shots}` : '-'],
+    ['Attack conversion', pc(A.conversion)],
+  ];
+  tiles.forEach(([label, val], i) => {
+    const x = M + (i % 2) * 52.5;
+    const y = 30 + Math.floor(i / 2) * 19;
+    k.box(x, y, 51.5, 17, '#ffffff');
+    k.box(x, y, 1.5, 17, cUs);
+    k.font(16, 'bold'); k.ink(INK); k.text(val, x + 5, y + 9.5);
+    k.font(7); k.ink(MUTED); k.text(label.toUpperCase(), x + 5, y + 14.2);
+  });
+
+  let a = panel(k, M, 70, 104, 125, `${R.us} attacking output`);
+  const rows = [
+    ['Attacks', A.attacks],
+    ['Shots', S.shots],
+    ['Attacks ending without a shot', A.noShot],
+    ['Scores', `${R.score.us}`],
+    ['Two-pointers (from attempts beyond 40 m)', S.twoPointers.d ? `${S.twoPointers.n}/${S.twoPointers.d}` : S.twoPointers.n || '-'],
+    ['Accuracy inside the arc', ndp(S.inside)],
+    ['Accuracy beyond the arc', ndp(S.outside)],
+    ['From play', ndp(S.fromPlay)],
+    ['From frees', ndp(S.fromFree)],
+    ['Wide or short', S.wideShort],
+    ['Blocked', S.blocked],
+    ['Turnovers in attack', A.byOutcome.turnover ?? 0],
+  ];
+  table(k, a, ['', ''], rows, { widths: [0.68, 0.32], rowH: 8.5 });
+
+  // Shot map: half pitch, their goal at the top
+  a = panel(k, 118, 30, 95, 101, `${R.us} shot map`);
+  const { lengthM: L, widthM: W } = cfg.PITCH;
+  const shown = 68;
+  const s = Math.min(a.w / W, (a.h - 9) / shown);
+  const ox = a.x + (a.w - W * s) / 2;
+  // draw a full pitch flipped so their goal (y = L) is at the top, clipped to `shown` metres
+  const Pflip = pitchOutline(k, ox, a.y, s, cfg, { lengthShown: shown, flip: true });
+  const toPg = (x, y) => Pflip(x, L - y);
+  const order = { wide: 0, short: 0, blocked: 0, point: 1, two_point: 2, goal: 3 };
+  const shots = [...R.shots].filter((sh) => sh.x != null && L - sh.y <= shown).sort((p, q) => order[p.outcome] - order[q.outcome]);
+  for (const sh of shots) { const [px, py] = toPg(sh.x, sh.y); marker(k, sh.outcome, px, py, 1.3); }
+  const offMap = R.shots.filter((sh) => sh.x == null || L - sh.y > shown).length;
+  legend(k, a.x, a.y + shown * s + 6, [['goal', 'Goal'], ['two_point', '2-pt'], ['point', 'Point'], ['wide', 'Wide/short'], ['blocked', 'Blocked']]);
+  if (offMap) { k.font(6.5); k.ink(MUTED); k.text(`${offMap} not shown (no spot or past 65 m)`, a.x + a.w, a.y + shown * s + 12, { align: 'right' }); }
+
+  // Distance bands
+  a = panel(k, 118, 135, 95, 60, 'Shooting by distance');
+  const max = Math.max(1, ...S.bands.map((b) => b.d));
+  S.bands.forEach((b, i) => {
+    const yy = a.y + 2 + i * 15;
+    k.font(8, 'bold'); k.ink(INK); k.text(b.label, a.x, yy + 3.6);
+    const bx = a.x + 24; const bw = a.w - 24 - 26;
+    k.box(bx, yy, (bw * b.d) / max, 5, '#d7dde3');
+    if (b.n) k.box(bx, yy, (bw * b.n) / max, 5, cUs);
+    k.font(7.5); k.ink(INK);
+    k.text(b.d ? `${b.n}/${b.d}  ${b.pct}%` : '-', a.x + a.w, yy + 3.6, { align: 'right' });
+    k.font(6.5); k.ink(MUTED); k.text(b.d ? `${b.points} pts` : '', bx, yy + 8.6);
+  });
+
+  // Scorers
+  a = panel(k, 217, 30, 70, 165, 'Scorers');
+  if (!R.scorers.length) { k.font(9); k.ink(MUTED); k.text('No scores yet.', a.x, a.y + 4); }
+  const top = R.scorers[0]?.total || 1;
+  R.scorers.slice(0, 15).forEach((r, i) => {
+    const yy = a.y + i * 9.6;
+    k.font(8.5, i === 0 ? 'bold' : 'normal'); k.ink(INK);
+    k.text(k.fit(r.name, a.w - 22), a.x, yy + 3.5);
+    k.font(8.5, 'bold'); k.text(r.text, a.x + a.w, yy + 3.5, { align: 'right' });
+    k.box(a.x, yy + 5, ((a.w - 2) * r.total) / top, 1.6, cUs);
+  });
+
+  footer(k, R, `Shooting: ${S.scores} scores from ${S.shots} shots (${pc(S.accuracy)})  ·  ${S.points} points  ·  ${S.ptsPerShot == null ? '-' : S.ptsPerShot.toFixed(2)} points per shot`);
+}
+
+// ---------- page 3: half by half ----------
+function pageHalves(k, R, scope, halves, cfg) {
+  const { us: cUs, them: cThem } = teamInks(R.colours);
+  const mo = momentum(scope, cfg);
+  const { doc } = k;
+
+  // Momentum chart
+  let a = panel(k, M, 30, 185, 88, 'Scoreboard through the match (points)');
+  const cx = a.x + 8; const cw = a.w - 22; const cy = a.y + 2; const ch = a.h - 12;
+  const maxP = Math.max(4, mo.final.us, mo.final.them);
+  const step = maxP > 30 ? 10 : maxP > 12 ? 5 : 2;
+  const X = (t) => cx + (cw * t) / mo.end;
+  const Y = (p) => cy + ch - (ch * p) / (Math.ceil(maxP / step) * step);
+  k.font(6.5); k.ink(MUTED); k.draw('#e3e7eb'); doc.setLineWidth(0.2);
+  for (let p = 0; p <= Math.ceil(maxP / step) * step; p += step) { doc.line(cx, Y(p), cx + cw, Y(p)); k.text(String(p), cx - 2, Y(p) + 1, { align: 'right' }); }
+  for (let m = 0; m * 60000 <= mo.end; m += 10) k.text(`${m}'`, X(m * 60000), cy + ch + 4, { align: 'center' });
+  k.draw('#9aa5b1'); doc.setLineDashPattern([1, 1], 0);
+  for (const hm of mo.halfMarks) { doc.line(X(hm.t), cy, X(hm.t), cy + ch); k.text(halfLabel(hm.half), X(hm.t) + 1, cy + 3); }
+  doc.setLineDashPattern([], 0);
+  const stepLine = (pts, c) => {
+    k.draw(c); doc.setLineWidth(0.8);
+    const path = [];
+    pts.forEach((p, i) => { if (i) path.push([X(p.t), Y(pts[i - 1].pts)]); path.push([X(p.t), Y(p.pts)]); });
+    path.push([X(mo.end), Y(pts.at(-1).pts)]);
+    k.poly(path);
+    k.font(8, 'bold'); k.ink(c); k.text(String(pts.at(-1).pts), X(mo.end) + 1.5, Y(pts.at(-1).pts) + 1);
+  };
+  stepLine(mo.them, cThem);
+  stepLine(mo.us, cUs);
+  // legend
+  [[R.us, cUs], [R.them, cThem]].forEach(([n, c], i) => {
+    const lx = a.x + 12 + i * 40;
+    k.box(lx, a.y - 2.6 + 0.2, 0.1, 0.1, '#ffffff');
+    k.draw(c); doc.setLineWidth(0.8); doc.line(lx, a.y + 0.2, lx + 5, a.y + 0.2);
+    k.font(7.5, 'bold'); k.ink(INK); k.text(n, lx + 6.5, a.y + 1.3);
+  });
+
+  // Period table
+  a = panel(k, M, 122, 185, 73, 'Half by half');
+  const cols = [...halves, ...(halves.length > 1 ? ['all'] : [])];
+  const head = ['', ...cols.map((h) => (h === 'all' ? 'Total' : halfLabel(h)))];
+  const per = cols.map((h) => {
+    const sum = R.cols.find((c) => c.label === (h === 'all' ? 'Total' : halfLabel(h)))?.sum;
+    const sp = shootingProfile(scope, h, cfg);
+    const kb = kickoutBattle(scope, h, cfg);
+    return { sum, sp, kb };
+  });
+  const rows = [
+    [`${R.us} score`, ...per.map((p) => formatScore(p.sum.score.us))],
+    [`${R.them} score`, ...per.map((p) => formatScore(p.sum.score.them))],
+    [`${R.us} attacks`, ...per.map((p) => p.sum.attacks.attacks)],
+    ['Shots (scored)', ...per.map((p) => (p.sp.shots ? `${p.sp.shots} (${p.sp.scores})` : '-'))],
+    ['Shooting accuracy', ...per.map((p) => pc(p.sp.accuracy))],
+    ['Points per shot', ...per.map((p) => (p.sp.ptsPerShot == null ? '-' : p.sp.ptsPerShot.toFixed(2)))],
+    [`${R.us} kickouts kept`, ...per.map((p) => (R.tracked?.kickouts_ours === false ? 'n/t' : nd(p.kb.us.kept)))],
+    [`${R.us} share of restarts`, ...per.map((p) => pc(p.kb.us.totalWon))],
+  ];
+  table(k, a, head, rows, { widths: [0.31, ...cols.map(() => 0.69 / cols.length)], rowH: 6.6 });
+
+  // Big scores
+  a = panel(k, 199, 30, 88, 88, 'Goals and 2-pointers');
+  if (!mo.big.length) { k.font(8.5); k.ink(MUTED); k.text('None yet.', a.x, a.y + 4); }
+  mo.big.slice(0, 11).forEach((b, i) => {
+    const yy = a.y + i * 6.6;
+    const c = b.team === 'us' ? cUs : cThem;
+    k.box(a.x, yy, 1.4, 5, c);
+    const who = b.team === 'us' ? R.us : R.them;
+    const p = b.player != null ? R.lineupName(b.player) : '';
+    k.font(8, 'bold'); k.ink(INK);
+    k.text(`${halfLabel(b.half).split(' ')[0]} ${matchMinute(b.timeMs)}'`, a.x + 3, yy + 3.6);
+    k.font(8); k.text(k.fit(`${who} ${b.kind === 'goal' ? 'goal' : '2-pointer'}${p ? ` (${p})` : ''}`, a.w - 32), a.x + 16, yy + 3.6);
+    k.ink(MUTED); k.text(b.running, a.x + a.w, yy + 3.6, { align: 'right' });
+  });
+
+  // Subs
+  a = panel(k, 199, 122, 88, 73, 'Substitutions');
+  if (!R.subs.length) { k.font(8.5); k.ink(MUTED); k.text('None.', a.x, a.y + 4); }
+  R.subs.slice(0, 10).forEach((s, i) => { k.font(8); k.ink(INK); k.text(k.fit(s.replace("'  ", "'   "), a.w), a.x, a.y + 3.5 + i * 6); });
+
+  const byHalf = halves.map((h) => { const c = R.cols.find((x) => x.label === halfLabel(h)); return `${halfLabel(h)} ${formatScore(c.sum.score.us)} v ${formatScore(c.sum.score.them)}`; });
+  footer(k, R, byHalf.join('   ·   '));
+}
+
+// Build the whole document. Returns the jsPDF doc.
+export function makeReportPdf(JsPDF, meta, log, stage, cfg = CONFIG) {
+  const R = buildReport(meta, log, stage, cfg);
+  const scope = stage === 'half' ? filterByHalf(activeEvents(log), 1) : activeEvents(log);
+  const halves = R.cols.filter((c) => c.label !== 'Total').map((c) => [1, 2, 3, 4].find((h) => halfLabel(h) === c.label));
+  R.lineupName = (num) => {
+    const s = R.scorers.find((r) => r.player === num);
+    return s ? s.name.replace(/ \(\d+\)$/, '') : `#${num}`;
+  };
+  const doc = new JsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  doc.setProperties({ title: `${R.title} - ${R.stage} report`, creator: 'MSP Stats' });
+  const k = kit(doc);
+  header(k, R, 1, 'Kickouts'); pageKickouts(k, R, scope, halves, cfg);
+  doc.addPage(); header(k, R, 2, 'Shooting'); pageShooting(k, R, scope, cfg);
+  doc.addPage(); header(k, R, 3, 'Half by half'); pageHalves(k, R, scope, halves, cfg);
+  return doc;
+}
+
+export function reportFileName(meta, stage, cfg = CONFIG) {
+  const opp = (meta.opposition || 'Opposition').replace(/[^a-z0-9]+/gi, '-');
+  return `${cfg.TEAM_NAME}-v-${opp}_${stage === 'half' ? 'HT' : 'FT'}_report.pdf`;
+}

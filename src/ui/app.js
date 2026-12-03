@@ -10,6 +10,7 @@ import { eventsToCsv, matchHeader } from '../csv.js';
 import { loadEvents, loadMatches, loadSquad, saveEvent, saveMatch, saveSquad } from '../db.js';
 import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
+import { makeReportPdf, reportFileName } from '../report/pdf.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -569,6 +570,7 @@ function renderSheet() {
     const gaps = sortEvents(activeEvents(S.log)).filter((ev) => ev.half === c.half && missingDetails(ev, S.meta.tracked).length);
     d.innerHTML = `<h2>End of ${esc(Clock.halfLabel(c.half))}</h2>
       ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
+      ${c.half === 1 ? '<div class="row"><button data-report="half">Half-time report (PDF)</button></div>' : ''}
       <label class="toggle inline"><input type="checkbox" id="flipNext" checked><span>Flip ends for the next half</span></label>
       <div class="row end"><button data-close>Cancel</button><button class="primary" data-confirm-half>Go to ${esc(Clock.halfLabel(c.half + 1))}</button></div>`;
   } else if (sh.kind === 'opp') {
@@ -600,7 +602,10 @@ function renderSheet() {
       </div>
       <div class="row end"><button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'export') {
-    d.innerHTML = `<h2>Export match</h2>
+    d.innerHTML = `<h2>Manager report</h2>
+      <p>A 3-page PDF (kickouts, shooting, half by half) to share with the manager.</p>
+      <div class="row"><button data-report="half">Half-time report</button><button class="primary" data-report="full">Full report</button></div>
+      <h2>Export match</h2>
       <p>Saves two files: the events CSV and a small match header file. Put both in your match folder on the laptop.</p>
       <p class="muted">${S.meta.exportedAt ? `Last exported ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Not exported yet.'}</p>
       <div class="row end">
@@ -618,6 +623,34 @@ function download(name, text, type) {
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+
+// jsPDF is big, so it's only loaded the first time a report is made.
+let jsPdfLoading = null;
+function loadJsPdf() {
+  if (window.jspdf?.jsPDF) return Promise.resolve(window.jspdf.jsPDF);
+  jsPdfLoading ??= new Promise((resolve, reject) => {
+    const tag = document.createElement('script');
+    tag.src = 'vendor/jspdf/jspdf.umd.min.js';
+    tag.onload = () => resolve(window.jspdf.jsPDF);
+    tag.onerror = () => { jsPdfLoading = null; reject(new Error('Could not load the PDF maker')); };
+    document.head.appendChild(tag);
+  });
+  return jsPdfLoading;
+}
+
+async function makeReport(stage) {
+  banner('Making the report…');
+  try {
+    const JsPDF = await loadJsPdf();
+    const doc = makeReportPdf(JsPDF, S.meta, S.log, stage, CONFIG);
+    await download(reportFileName(S.meta, stage, CONFIG), doc.output('arraybuffer'), 'application/pdf');
+    banner('');
+  } catch (err) {
+    console.error(err);
+    banner(`Report failed: ${err.message}`);
+    setTimeout(() => banner(''), 5000);
+  }
 }
 
 function exportMatch() {
@@ -703,6 +736,7 @@ document.addEventListener('click', (e) => {
     const flip = $('#flipNext').checked;
     S.meta = { ...S.meta, clock: Clock.nextHalf(Clock.stop(S.meta.clock, now())), dir: flip ? (S.meta.dir === 'right' ? 'left' : 'right') : S.meta.dir };
     saveMeta(); closeSheet(); render();
+  } else if (d.report) { makeReport(d.report);
   } else if (d.export !== undefined) { exportMatch(); renderSheet(); }
   else if (d.endMatch !== undefined) {
     if (!S.meta.exportedAt && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Not exported. Tap again to end'; return; }
