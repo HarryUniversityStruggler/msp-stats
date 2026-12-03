@@ -31,12 +31,17 @@ function markings(g, cfg) {
   for (const [gy, s] of [[0, 1], [L, -1]]) {
     el('rect', { x: W / 2 - 9.5, y: s > 0 ? gy : gy - 13, width: 19, height: 13, class: 'line' }, g);
     el('rect', { x: W / 2 - 7, y: s > 0 ? gy : gy - 4.5, width: 14, height: 4.5, class: 'line' }, g);
-    el('line', { x1: W / 2 - 3.25, y1: gy - s * 1.5, x2: W / 2 + 3.25, y2: gy - s * 1.5, class: 'goal' }, g);
+    if (s > 0) {
+      el('line', { x1: W / 2 - 3.25, y1: gy - 1.5, x2: W / 2 + 3.25, y2: gy - 1.5, class: 'goal' }, g);
+    } else {
+      // Their goal (the one we shoot at): posts seen from above
+      for (const px of [W / 2 - 3.25, W / 2 + 3.25]) el('circle', { cx: px, cy: gy, r: 1.2, class: 'post' }, g);
+    }
     // 20 m arc (radius 13) and the 2-point arc
     const dY = gy + s * 20;
     el('path', { d: `M ${W / 2 - 13} ${dY} A 13 13 0 0 ${s > 0 ? 0 : 1} ${W / 2 + 13} ${dY}`, class: 'line' }, g);
     const r = cfg.TWO_POINT_ARC_M;
-    el('path', { d: `M ${W / 2 - r} ${gy} A ${r} ${r} 0 0 ${s > 0 ? 0 : 1} ${W / 2 + r} ${gy}`, class: 'arc', 'clip-path': 'url(#pitch-clip)' }, g);
+    el('path', { d: `M ${W / 2 - r} ${gy} A ${r} ${r} 0 0 ${s > 0 ? 0 : 1} ${W / 2 + r} ${gy}`, class: 'arc', 'clip-path': 'url(#arc-clip)' }, g);
   }
   el('rect', { x: 0, y: 0, width: W, height: L, class: 'line' }, g);
   // Attack start line (provisional: our 45)
@@ -48,7 +53,8 @@ export function createPitch(container, { onTap }) {
   const { lengthM: L, widthM: W } = cfg.PITCH;
   const svg = el('svg', { viewBox: `${-M} ${-M} ${L + 2 * M} ${W + 2 * M}`, class: 'pitch', role: 'img', 'aria-label': 'Pitch. Tap to place.' });
   const defs = el('defs', {}, svg);
-  el('rect', { x: 0, y: 0, width: W, height: L }, el('clipPath', { id: 'pitch-clip' }, defs));
+  // The 2-point arc stops at each 20 m line
+  el('rect', { x: 0, y: 20, width: W, height: L - 40 }, el('clipPath', { id: 'arc-clip' }, defs));
   const field = el('g', {}, svg);
   markings(field, cfg);
   const zoneLines = el('g', { class: 'zones' }, field);
@@ -80,10 +86,12 @@ export function createPitch(container, { onTap }) {
     if (view.mode === 'attack') {
       for (const s of view.shots) {
         if (s.x == null) continue;
-        const big = s.outcome === 'goal' || s.outcome === 'two_point';
-        const r = big ? 2.1 : 1.5;
+        // Goal: big ringed marker. 2-pointer: point marker with an orange centre.
+        const goal = s.outcome === 'goal';
+        const r = goal ? 2.1 : 1.5;
         el('circle', { cx: s.x, cy: s.y, r, class: s.scored ? 'shot-score' : 'shot-miss' }, marks);
-        if (big) el('circle', { cx: s.x, cy: s.y, r: r + 1.1, class: s.scored ? 'shot-ring' : 'shot-ring miss' }, marks);
+        if (goal) el('circle', { cx: s.x, cy: s.y, r: r + 1.1, class: 'shot-ring' }, marks);
+        if (s.outcome === 'two_point') el('circle', { cx: s.x, cy: s.y, r: 0.75, class: 'shot-two' }, marks);
       }
     } else {
       // Kickout zones: thirds across the pitch, depth lines from the kicking goal.

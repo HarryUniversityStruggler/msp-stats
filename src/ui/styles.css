@@ -7,7 +7,7 @@
   --line: #cfd6d0;
   --bar: #16301f;
   --bar-ink: #ffffff;
-  --turf: #2f6b3a;
+  --turf: #3f9a4e;
   --turf-line: #ffffff;
   --score: #0f7a3a;
   --miss: #c4261d;
@@ -106,7 +106,7 @@ input, select { font: inherit; font-size: 16px; min-height: 44px; padding: 0 10p
 .seg button.on { background: var(--ink); color: #fff; }
 
 /* Pitch SVG (units are metres) */
-.turf { fill: var(--turf); }
+.turf { fill: var(--turf); fill-opacity: .72; }
 .line { fill: none; stroke: var(--turf-line); stroke-width: .35; opacity: .85; }
 .goal { stroke: var(--turf-line); stroke-width: 1.1; }
 .arc { fill: none; stroke: var(--turf-line); stroke-width: .35; stroke-dasharray: 1.4 1; opacity: .9; }
@@ -115,7 +115,8 @@ input, select { font: inherit; font-size: 16px; min-height: 44px; padding: 0 10p
 .shot-score { fill: #3ee07a; stroke: #063; stroke-width: .35; }
 .shot-miss { fill: none; stroke: #ff5a4e; stroke-width: .65; }
 .shot-ring { fill: none; stroke: #3ee07a; stroke-width: .45; }
-.shot-ring.miss { stroke: #ff5a4e; }
+.shot-two { fill: #ff9a1f; }
+.post { fill: #e0241b; stroke: #fff; stroke-width: .25; }
 .ko.won { fill: #3ee07a; stroke: #063; stroke-width: .3; }
 .ko.lost { fill: #ff5a4e; stroke: #600; stroke-width: .3; }
 .ko.break { fill-opacity: .35; stroke-width: .6; }
