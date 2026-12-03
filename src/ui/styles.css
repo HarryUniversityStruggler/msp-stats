@@ -305,3 +305,8 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
 .export-list button { display: grid; justify-items: start; gap: 2px; text-align: left; padding: 10px 14px; min-height: 58px; }
 .export-list b { font-size: 16px; }
 .export-list small { font-size: 13px; color: var(--muted); font-weight: 500; }
+
+/* Saved matches + import (setup screen) */
+.saved-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+.btn-like { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; }
+.vh { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }

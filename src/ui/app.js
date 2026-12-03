@@ -8,6 +8,7 @@ import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore, lastScore } from '../stats/index.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
 import { loadEvents, loadMatches, loadSquad, saveEvent, saveMatch, saveSquad } from '../db.js';
+import { matchesFromFiles, unzipFiles } from '../import.js';
 import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, normalizePicks, placePlayer, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
 import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
@@ -90,6 +91,8 @@ function notStarted() {
 // editing: the current match (only before throw-in), else a new match.
 function showSetup(editing = null) {
   S.editingSetup = !!editing;
+  $('#savedRow').hidden = !!editing;
+  if (!editing) showSavedCount();
   $('#setupTitle').textContent = editing ? 'Edit match' : 'New match';
   $('#setupSubmit').textContent = editing ? 'Save changes' : 'Start match';
   $('#setupBack').hidden = !editing;
@@ -297,6 +300,44 @@ $('#setupForm').addEventListener('submit', (e) => {
   S.log = [];
   saveMeta();
   startLive();
+});
+
+// ---------- saved matches: import (restore after an iPad reset) ----------
+async function showSavedCount(note = '') {
+  const n = (await loadMatches().catch(() => [])).filter((m) => m.status !== 'live').length;
+  $('#savedCount').textContent = `${note}${note ? ' ' : ''}Saved on this device: ${n} match${n === 1 ? '' : 'es'}.`;
+}
+
+$('#importFiles').addEventListener('change', async (e) => {
+  const picked = [...e.target.files];
+  e.target.value = '';
+  if (!picked.length) return;
+  const files = [];
+  const problems = [];
+  for (const f of picked) {
+    try {
+      if (/\.zip$/i.test(f.name) || f.type.includes('zip')) files.push(...await unzipFiles(new Uint8Array(await f.arrayBuffer())));
+      else files.push({ name: f.name, text: await f.text() });
+    } catch (err) { problems.push(`${f.name}: ${err.message}`); }
+  }
+  const found = matchesFromFiles(files);
+  problems.push(...found.problems);
+  const have = new Set((await loadMatches().catch(() => [])).map((m) => m.id));
+  let added = 0;
+  let skipped = 0;
+  for (const { meta, events } of found.matches) {
+    if (have.has(meta.id)) { skipped += 1; continue; }
+    try {
+      for (const ev of events) await saveEvent(ev);
+      await saveMatch(meta); // last, so a half-done import is retried next time
+      have.add(meta.id);
+      added += 1;
+    } catch (err) { problems.push(`v ${meta.opposition}: ${err.message}`); }
+  }
+  const parts = [`Imported ${added} match${added === 1 ? '' : 'es'}.`];
+  if (skipped) parts.push(`${skipped} already here.`);
+  showSavedCount(parts.join(' '));
+  banner(problems.length ? `Some files could not be read: ${problems.slice(0, 3).join('; ')}` : '');
 });
 
 async function showResume(meta) {
