@@ -1,0 +1,61 @@
+// Match export: one CSV row per event, plus a small header file.
+// Column order is part of the data format: if it changes, bump
+// CONFIG.DATA_FORMAT_VERSION.
+
+import { CONFIG } from './config.js';
+import { attackNumbers, sortEvents } from './log.js';
+import { kickoutZone } from './pitch.js';
+import { matchMinute } from './clock.js';
+
+export const CSV_COLUMNS = [
+  'data_format_version', 'match_id', 'event_id', 'logger_id', 'seq', 'half', 'match_time_s', 'match_minute',
+  'event_type', 'outcome', 'team', 'player', 'player_id', 'player_name', 'player_off', 'player_off_id', 'x', 'y', 'attack_no', 'from_free',
+  'ko_zone_depth', 'ko_zone_width', 'delta', 'deleted', 'edited',
+];
+
+function cell(v) {
+  if (v == null) return '';
+  const s = String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+const round1 = (v) => (v == null ? null : Math.round(v * 10) / 10);
+
+// Deleted events are kept in the file (deleted=1) so nothing is lost;
+// the laptop script should filter them out.
+// lineup (optional) gives player names: [{ playerId, name, number }]
+export function eventsToCsv(log, cfg = CONFIG, lineup = []) {
+  const nums = attackNumbers(log);
+  const names = new Map(lineup.map((p) => [p.playerId, p.name]));
+  const rows = sortEvents(log).map((ev) => {
+    const zone = ev.type === 'kickout' ? kickoutZone(ev.x, ev.y, ev.team, cfg) : null;
+    return [
+      cfg.DATA_FORMAT_VERSION, ev.matchId, ev.id, ev.loggerId, ev.seq, ev.half,
+      Math.round(ev.timeMs / 1000), matchMinute(ev.timeMs),
+      ev.type, ev.outcome, ev.team, ev.player, ev.playerId, names.get(ev.playerId) ?? null, ev.offPlayer, ev.offPlayerId, round1(ev.x), round1(ev.y),
+      nums.get(ev.id) ?? null, ev.type === 'attack' ? (ev.fromFree ? 1 : 0) : null,
+      zone?.depth, zone?.width, ev.delta, ev.deleted ? 1 : 0, ev.editedAt ? 1 : 0,
+    ].map(cell).join(',');
+  });
+  return [CSV_COLUMNS.join(','), ...rows].join('\n') + '\n';
+}
+
+// Header file: who, where, when, which stats were tracked, and the
+// config values used (so zones can be re-worked later if lines change).
+export function matchHeader(meta, cfg = CONFIG) {
+  return {
+    data_format_version: cfg.DATA_FORMAT_VERSION,
+    match_id: meta.id,
+    opposition: meta.opposition,
+    date: meta.date,
+    venue: meta.venue,
+    competition: meta.competition,
+    tracked: meta.tracked,
+    lineup: meta.lineup ?? [],
+    pitch_m: cfg.PITCH,
+    attack_start_line_m: cfg.ATTACK_START_LINE_M,
+    kickout_zones_m: cfg.KICKOUT,
+    two_point_arc_m: cfg.TWO_POINT_ARC_M,
+    exported_at: new Date().toISOString(),
+  };
+}

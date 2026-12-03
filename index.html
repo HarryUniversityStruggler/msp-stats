@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#16301f">
+  <title>MSP Stats</title>
+  <link rel="stylesheet" href="src/ui/styles.css">
+</head>
+<body>
+  <div id="banner" class="banner" hidden></div>
+
+  <!-- Pre-match setup -->
+  <section id="setup" class="screen setup" hidden>
+    <form id="setupForm" class="card">
+      <h1 id="setupTitle">New match</h1>
+      <div class="grid2">
+        <label>Opposition<input id="fOpp" required autocomplete="off"></label>
+        <label>Date<input id="fDate" type="date" required></label>
+        <label>Venue<input id="fVenue" autocomplete="off"></label>
+        <label>Competition
+          <select id="fComp"><option>League</option><option>Championship</option><option>Challenge</option></select>
+        </label>
+      </div>
+      <h2>Team colours</h2>
+      <div class="colours">
+        <label class="colour-pick"><span class="swatch" id="swSetUs"></span><span id="setUsName">MSP</span>
+          <input type="color" id="cUs1" aria-label="Main colour"><input type="color" id="cUs2" aria-label="Second colour"></label>
+        <label class="colour-pick"><span class="swatch" id="swSetThem"></span><span>Opposition</span>
+          <input type="color" id="cThem1" aria-label="Opposition main colour"><input type="color" id="cThem2" aria-label="Opposition second colour"></label>
+      </div>
+      <h2>Match-day team</h2>
+      <p id="teamCount" class="muted"></p>
+      <div id="teamPick" class="team-pick"></div>
+      <div class="row"><button type="button" id="editSquad">Edit squad list</button></div>
+      <h2>Stats to track</h2>
+      <p class="muted">Locked once the match starts.</p>
+      <div id="fModules" class="toggles"></div>
+      <button class="primary big" type="submit" id="setupSubmit">Start match</button>
+      <button class="big" type="button" id="setupBack" hidden>Back to match without saving</button>
+    </form>
+  </section>
+
+  <!-- Resume after a crash / app closed -->
+  <section id="resume" class="screen setup" hidden>
+    <div class="card">
+      <h1>Resume match?</h1>
+      <p id="resumeText"></p>
+      <div class="row">
+        <button id="resumeYes" class="primary big">Resume</button>
+        <button id="resumeNo" class="big">Start a new match</button>
+      </div>
+      <p class="muted">Starting new keeps the old match saved on this device.</p>
+    </div>
+  </section>
+
+  <!-- Live match screen -->
+  <section id="live" class="screen live" hidden>
+    <header class="topbar">
+      <div class="clock">
+        <span id="halfLabel" class="half"></span>
+        <span id="clockTime" class="time"></span>
+        <button id="clockToggle" class="small"></button>
+        <button class="small" data-nudge="-60000" aria-label="Minus one minute">−1</button>
+        <button class="small" data-nudge="60000" aria-label="Plus one minute">+1</button>
+        <button id="nextHalf" class="small">Next half</button>
+      </div>
+      <div class="scores">
+        <div class="score-card us">
+          <span class="tname"><span class="swatch" id="swUs"></span><span id="usName">MSP</span></span>
+          <strong id="scoreUs"></strong>
+          <small id="sinceUs"></small>
+        </div>
+        <button class="score-card them" id="oppScoreBtn" aria-label="Add an opposition score">
+          <span class="tname"><span class="swatch" id="swThem"></span><span id="oppName"></span></span>
+          <strong id="scoreThem"></strong>
+          <small id="sinceThem"></small>
+          <span class="add-score">+ Score</span>
+        </button>
+      </div>
+      <div class="tools">
+        <button id="editMatch" class="small" hidden>Edit match</button>
+        <button id="viewToggle" class="small view-toggle">Stats</button>
+        <button id="flip" class="small">Flip ends</button>
+        <button id="openEvents" class="small">Events</button>
+        <button id="openExport" class="small">Export</button>
+      </div>
+    </header>
+
+    <main class="live-main">
+      <section class="pitch-area">
+        <div id="dirLabel" class="dir-label"></div>
+        <div id="pitch" class="pitch-wrap"></div>
+        <div id="recent" class="recent" aria-live="polite"></div>
+        <div id="filters" class="filters"></div>
+      </section>
+      <aside class="panel">
+        <nav id="tabs" class="tabs"></nav>
+        <div id="panelBody"></div>
+      </aside>
+    </main>
+
+    <!-- Second screen: quick view of the stats -->
+    <section id="statsView" class="stats-view" hidden>
+      <div class="stats-left">
+        <div id="statsTables"></div>
+      </div>
+      <div class="stats-right">
+        <h3>Shot map</h3>
+        <div id="statsPitch" class="mini-pitch"></div>
+        <div id="statsZones"></div>
+      </div>
+    </section>
+  </section>
+
+  <dialog id="sheet" class="sheet"></dialog>
+
+  <script type="module" src="src/ui/app.js"></script>
+</body>
+</html>
