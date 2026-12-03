@@ -66,3 +66,10 @@ test('a starter wearing an odd number fills the free position', () => {
   assert.equal(slots[0].playerId, 'a');
   assert.equal(slots[1].playerId, 'b');
 });
+
+import { surnameInitial } from '../src/squad.js';
+test('player buttons show surname and first initial', () => {
+  assert.equal(surnameInitial('Eoin Bosco Ryan'), 'Ryan E.');
+  assert.equal(surnameInitial('George Lloyd'), 'Lloyd G.');
+  assert.equal(surnameInitial('Pele'), 'Pele');
+});

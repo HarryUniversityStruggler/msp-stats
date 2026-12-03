@@ -8,7 +8,7 @@ import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore, lastScore } from '../stats/index.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
 import { loadEvents, loadMatches, loadSquad, saveEvent, saveMatch, saveSquad } from '../db.js';
-import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, squadToCsv } from '../squad.js';
+import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
 import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
@@ -337,7 +337,7 @@ function playerChips(selected, attr = 'data-player') {
   return `<div class="chips">${chips.join('')}<button class="chip more" data-subs>${S.showSubs ? 'Less' : 'Subs'}</button></div>`;
 }
 
-const nameTag = (p) => `<span class="nm">${esc(shortName(p.name))}</span><small>${p.number}</small>`;
+const nameTag = (p) => `<span class="nm">${esc(surnameInitial(p.name))}</span><small>${p.number}</small>`;
 
 // The 15 on the pitch, laid out like the team sheet. Subs are swapped in here.
 function fieldChips(selected) {

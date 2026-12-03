@@ -51,6 +51,13 @@ export function squadToCsv(squad) {
 }
 
 // "Sean Murphy" -> "Murphy". Used on the small player buttons.
+// "Eoin Bosco Ryan" -> "Ryan E." (for the player buttons)
+export function surnameInitial(name) {
+  const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length < 2) return parts[0] ?? '';
+  return `${parts.at(-1)} ${parts[0][0].toUpperCase()}.`;
+}
+
 export function shortName(name) {
   const parts = String(name ?? '').trim().split(/\s+/);
   return parts.length > 1 ? parts[parts.length - 1] : parts[0] ?? '';
