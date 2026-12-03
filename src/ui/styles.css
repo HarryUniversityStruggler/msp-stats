@@ -256,3 +256,40 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
 /* Kickout spot on the live pitch */
 .ko-spot { fill: #fff; stroke: #111; stroke-width: .5; pointer-events: none; }
 .ko-spot-label { font-size: 3.2px; font-weight: 800; fill: #fff; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: rgba(0,0,0,.55); stroke-width: .6px; letter-spacing: .2px; pointer-events: none; }
+
+/* Tiny team-colour mark */
+.tdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; flex: none;
+  box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+.tdot.us { background: linear-gradient(135deg, var(--us1, #d71920) 50%, var(--us2, #fff) 50%); }
+.tdot.them { background: linear-gradient(135deg, var(--them1, #1f4fa8) 50%, var(--them2, #fff) 50%); }
+
+/* iPad landscape: everything on one screen, no scrolling */
+@media (min-width: 901px) {
+  .topbar { flex-wrap: nowrap; gap: 8px 12px; padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 6px; }
+  .topbar button.small { min-height: 36px; padding: 0 10px; font-size: 14px; }
+  .clock { flex-wrap: nowrap; gap: 6px; }
+  .clock .time { font-size: 24px; }
+  .tools { gap: 6px; }
+  .score-card { min-width: 0; padding: 4px 10px; }
+  .score-card strong { font-size: 21px; }
+  .score-card .add-score { padding: 6px 8px; font-size: 13px; }
+  .live-main { grid-template-columns: minmax(0, 1fr) 400px; }
+  .panel { gap: 6px; padding-top: 8px; padding-bottom: 8px; }
+  .tabs button { min-height: 40px; }
+  .hint { font-size: 13px; margin: 0; }
+  .formation { gap: 4px; margin: 2px 0; }
+  .frow { gap: 4px; }
+  .frow > * { flex-basis: calc((100% - 8px) / 3); }
+  .chip.named { display: flex; justify-content: center; align-items: baseline; gap: 5px; min-height: 36px; padding: 0 4px; }
+  .chip.named .nm { font-size: 14px; }
+  .chip.more.wide { min-height: 34px; }
+  .outs { gap: 6px; }
+  .out { min-height: 46px; font-size: 15px; line-height: 1.1; }
+  .panel .toggle.inline { min-height: 32px; margin: 2px 0; }
+  .undo { margin-top: 0; min-height: 38px; }
+  .recent { min-height: 56px; }
+  .stats-view { padding-top: 10px; padding-bottom: 10px; }
+  .stats-view h3 { margin: 8px 0 4px; }
+  .stats-table th, .stats-table td { padding: 6px 10px; }
+  .stats-score b { font-size: 26px; }
+}
