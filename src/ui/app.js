@@ -76,16 +76,36 @@ async function boot() {
   else showSetup();
 }
 
-function showSetup() {
-  $('#fDate').value = new Date().toISOString().slice(0, 10);
+// Before throw-in (clock never started, nothing logged) the match details
+// can still be changed. After that they're locked.
+function notStarted() {
+  const c = S.meta?.clock;
+  return !!c && c.half === 1 && !c.runningSince && !c.bankedMs && !S.log.length;
+}
+
+// editing: the current match (only before throw-in), else a new match.
+function showSetup(editing = null) {
+  S.editingSetup = !!editing;
+  $('#setupTitle').textContent = editing ? 'Edit match' : 'New match';
+  $('#setupSubmit').textContent = editing ? 'Save changes' : 'Start match';
+  $('#setupBack').hidden = !editing;
+  $('#fOpp').value = editing?.opposition ?? '';
+  $('#fVenue').value = editing?.venue ?? '';
+  if (editing) $('#fComp').value = editing.competition;
+  $('#fDate').value = editing?.date ?? new Date().toISOString().slice(0, 10);
+  if (editing) {
+    S.picks = {};
+    for (const p of editing.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
+  }
+  const isOn = (m) => (editing ? !!editing.tracked?.[m.id] : m.default);
   $('#fModules').innerHTML = CONFIG.STAT_MODULES.map((m) => `
     <label class="toggle ${m.available ? '' : 'disabled'}">
-      <input type="checkbox" data-module="${m.id}" ${m.default ? 'checked' : ''} ${m.locked || !m.available ? 'disabled' : ''}>
+      <input type="checkbox" data-module="${m.id}" ${isOn(m) ? 'checked' : ''} ${m.locked || !m.available ? 'disabled' : ''}>
       <span>${m.label}${m.locked ? ' <em>always on</em>' : ''}${m.available ? '' : ' <em>coming later</em>'}</span>
     </label>`).join('');
   renderTeamPick();
-  const [u1, u2] = S.lastColours ?? CONFIG.TEAM_COLOURS;
-  const [t1, t2] = CONFIG.OPP_COLOURS;
+  const [u1, u2] = editing?.colours?.us ?? S.lastColours ?? CONFIG.TEAM_COLOURS;
+  const [t1, t2] = editing?.colours?.them ?? CONFIG.OPP_COLOURS;
   Object.entries({ cUs1: u1, cUs2: u2, cThem1: t1, cThem2: t2 }).forEach(([id, v]) => { $(`#${id}`).value = v; });
   $('#setUsName').textContent = CONFIG.TEAM_NAME;
   paintSetupSwatches();
@@ -126,6 +146,7 @@ const saveSquadNow = () => persist(saveSquad(S.squad));
 // Setup-screen and squad-list clicks (these work before a match exists).
 function handleSetupClick(b) {
   const d = b.dataset;
+  if (b.id === 'setupBack') { S.editingSetup = false; startLive(); return true; }
   if (d.pick) {
     const p = S.squad.find((x) => x.id === d.pick);
     const prev = S.picks[d.pick];
@@ -176,6 +197,23 @@ $('#setupForm').addEventListener('submit', (e) => {
   const problems = lineupProblems(lineup);
   if (problems.length) { banner(`Fix the team first: ${problems.join('. ')}`); return; }
   banner('');
+  const details = {
+    lineup,
+    colours: { us: [$('#cUs1').value, $('#cUs2').value], them: [$('#cThem1').value, $('#cThem2').value] },
+    opposition: $('#fOpp').value.trim(),
+    date: $('#fDate').value,
+    venue: $('#fVenue').value.trim(),
+    competition: $('#fComp').value,
+    tracked,
+  };
+  if (S.editingSetup && S.meta && notStarted()) {
+    S.meta = { ...S.meta, ...details };
+    S.editingSetup = false;
+    saveMeta();
+    startLive();
+    return;
+  }
+  S.editingSetup = false;
   S.meta = {
     id: newId(),
     lineup,
@@ -375,6 +413,7 @@ function filtersHtml() {
 function render() {
   if (!S.meta) return;
   const m = S.meta;
+  $('#editMatch').hidden = !notStarted();
   const sum = matchSummary(S.log, m.tracked);
   $('#scoreUs').textContent = formatScore(sum.score.us);
   $('#scoreThem').textContent = formatScore(sum.score.them);
@@ -493,6 +532,7 @@ function renderClock() {
   $('#clockTime').textContent = Clock.formatClock(Clock.elapsedMs(c, now()), c.half);
   $('#clockToggle').textContent = Clock.isRunning(c) ? 'Pause' : 'Start';
   $('#clockToggle').classList.toggle('primary', !Clock.isRunning(c));
+  $('#editMatch').hidden = !notStarted();
   // Time since each team last scored
   for (const [team, id] of [['ours', '#sinceUs'], ['theirs', '#sinceThem']]) {
     const ms = Clock.msSince(lastScore(S.log, team), c, now());
@@ -722,6 +762,7 @@ document.addEventListener('click', (e) => {
   else if (b.id === 'flip') { S.meta = { ...S.meta, dir: S.meta.dir === 'right' ? 'left' : 'right' }; saveMeta(); render(); }
   else if (b.id === 'openEvents') openSheet({ kind: 'events' });
   else if (b.id === 'openExport') openSheet({ kind: 'export' });
+  else if (b.id === 'editMatch' && notStarted()) showSetup(S.meta);
   else if (d.recent) openSheet({ kind: 'edit', id: d.recent });
   else if (d.filter) { S.filters[d.filter] = d.value; render(); }
   // dialog buttons

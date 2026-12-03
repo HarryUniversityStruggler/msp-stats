@@ -14,7 +14,7 @@
   <!-- Pre-match setup -->
   <section id="setup" class="screen setup" hidden>
     <form id="setupForm" class="card">
-      <h1>New match</h1>
+      <h1 id="setupTitle">New match</h1>
       <div class="grid2">
         <label>Opposition<input id="fOpp" required autocomplete="off"></label>
         <label>Date<input id="fDate" type="date" required></label>
@@ -37,7 +37,8 @@
       <h2>Stats to track</h2>
       <p class="muted">Locked once the match starts.</p>
       <div id="fModules" class="toggles"></div>
-      <button class="primary big" type="submit">Start match</button>
+      <button class="primary big" type="submit" id="setupSubmit">Start match</button>
+      <button class="big" type="button" id="setupBack" hidden>Back to match without saving</button>
     </form>
   </section>
 
@@ -79,6 +80,7 @@
         </button>
       </div>
       <div class="tools">
+        <button id="editMatch" class="small" hidden>Edit match</button>
         <button id="viewToggle" class="small view-toggle">Stats</button>
         <button id="flip" class="small">Flip ends</button>
         <button id="openEvents" class="small">Events</button>
