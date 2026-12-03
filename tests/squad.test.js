@@ -73,3 +73,32 @@ test('player buttons show surname and first initial', () => {
   assert.equal(surnameInitial('George Lloyd'), 'Lloyd G.');
   assert.equal(surnameInitial('Pele'), 'Pele');
 });
+
+import { placePlayer, normalizePicks, nextSubNumber } from '../src/squad.js';
+test('team picker: drop on a position sets the number, swaps, subs get 16+', () => {
+  let p = {};
+  p = placePlayer(p, 'a', { slot: 14 });
+  assert.deepEqual(p.a, { role: 'start', number: 14 });
+  p = placePlayer(p, 'b', { slot: 3 });
+  p = placePlayer(p, 'b', { slot: 14 }); // swap: a goes to 3
+  assert.deepEqual([p.a, p.b], [{ role: 'start', number: 3 }, { role: 'start', number: 14 }]);
+  p = placePlayer(p, 'c', { sub: true });
+  p = placePlayer(p, 'd', { sub: true });
+  assert.deepEqual([p.c.number, p.d.number], [16, 17]);
+  p = placePlayer(p, 'c', { slot: 14 }); // sub onto a position: b becomes the sub, keeps 16
+  assert.deepEqual([p.c, p.b], [{ role: 'start', number: 14 }, { role: 'sub', number: 16 }]);
+  p = placePlayer(p, 'e', { slot: 3 }); // from the bank onto a taken spot: a back to the bank
+  assert.equal(p.a, undefined);
+  p = placePlayer(p, 'e', { bank: true });
+  assert.equal(p.e, undefined);
+  assert.equal(nextSubNumber({ x: { role: 'sub', number: 16 } }), 17);
+});
+
+test('old picks are tidied: duplicate or out-of-range starters become subs', () => {
+  const p = normalizePicks({ a: { role: 'start', number: 3 }, b: { role: 'start', number: 3 }, c: { role: 'start', number: 22 }, d: { role: 'out', number: 1 }, e: { role: 'sub', number: null } });
+  assert.deepEqual(p.a, { role: 'start', number: 3 });
+  assert.equal(p.b.role, 'sub');
+  assert.equal(p.c.role, 'sub');
+  assert.equal(p.d, undefined);
+  assert.equal(new Set([p.b.number, p.c.number, p.e.number]).size, 3);
+});

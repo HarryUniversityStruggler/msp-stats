@@ -122,3 +122,57 @@ export function fieldState(lineup, log) {
   const bench = (lineup ?? []).filter((p) => !onField.has(p.playerId));
   return { slots, bench };
 }
+
+// ---------- match-day team picker (drag onto positions) ----------
+// picks: { playerId: { role: 'start'|'sub', number } }. Not in picks = in the squad bank.
+// Starters' number IS their position (1-15). Subs get any free number from 16 up.
+
+export function nextSubNumber(picks, first = 16) {
+  const used = new Set(Object.values(picks).filter((p) => p && p.role !== 'out').map((p) => p.number));
+  let n = first;
+  while (used.has(n)) n += 1;
+  return n;
+}
+
+// Tidy picks from an older match: a starter needs a free slot 1-15, else they become a sub;
+// subs without a number get one. 'out' entries are dropped.
+export function normalizePicks(picks, slots = 15) {
+  const out = {};
+  const taken = new Set();
+  const entries = Object.entries(picks).filter(([, p]) => p && p.role !== 'out');
+  for (const [id, p] of entries) {
+    if (p.role === 'start' && Number.isInteger(p.number) && p.number >= 1 && p.number <= slots && !taken.has(p.number)) {
+      out[id] = { role: 'start', number: p.number };
+      taken.add(p.number);
+    }
+  }
+  for (const [id, p] of entries) {
+    if (out[id]) continue;
+    const keep = p.role === 'sub' && Number.isInteger(p.number) && p.number > slots && !Object.values(out).some((q) => q.number === p.number);
+    out[id] = { role: 'sub', number: keep ? p.number : nextSubNumber(out, slots + 1) };
+  }
+  return out;
+}
+
+// Move a player. target: { slot: n } | { sub: true } | { bank: true }.
+// Dropping on a taken position swaps: the player already there goes where the dragged one came from.
+export function placePlayer(picks, id, target, slots = 15) {
+  const next = { ...picks };
+  const from = next[id] ?? null;
+  if (target.bank) { delete next[id]; return next; }
+  if (target.sub) {
+    if (from?.role === 'sub') return next;
+    delete next[id];
+    next[id] = { role: 'sub', number: nextSubNumber(next, slots + 1) };
+    return next;
+  }
+  const n = target.slot;
+  const occupant = Object.keys(next).find((k) => k !== id && next[k].role === 'start' && next[k].number === n);
+  if (occupant) {
+    if (from?.role === 'start') next[occupant] = { role: 'start', number: from.number };
+    else if (from?.role === 'sub') next[occupant] = { role: 'sub', number: from.number };
+    else delete next[occupant];
+  }
+  next[id] = { role: 'start', number: n };
+  return next;
+}

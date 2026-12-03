@@ -230,3 +230,23 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
   .clock .time { font-size: 22px; }
   .topbar { gap: 8px 12px; }
 }
+
+/* Match-day team picker: drag from the squad onto positions */
+.team-pick { max-height: none; overflow: visible; display: grid; gap: 10px; }
+.tp-field { background: #e7f2e9; border: 1.5px solid #b9d4c0; border-radius: 14px; padding: 8px; display: grid; gap: 6px; }
+.tp-row { display: flex; justify-content: center; gap: 6px; }
+.tp-slot { position: relative; flex: 0 1 31%; min-height: 46px; border: 1.5px dashed #9cbfa6; border-radius: 10px; display: grid; place-items: center; background: rgba(255,255,255,.55); }
+.tp-slot.full { border-style: solid; background: #fff; }
+.tp-slot .sn { position: absolute; top: 2px; left: 6px; font-size: 11px; font-weight: 700; color: #5d7c66; }
+.tp-zone { border: 1.5px solid var(--line); border-radius: 14px; padding: 8px; }
+.tp-zone h4 { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+.tp-list { display: flex; flex-wrap: wrap; gap: 6px; min-height: 40px; align-items: center; }
+.tp-bank .tp-list { max-height: 34vh; overflow-y: auto; }
+.tp-sub { display: inline-flex; align-items: center; gap: 4px; }
+.tp-sub .num { width: 52px; min-height: 38px; text-align: center; padding: 0 4px; }
+.pchip { display: inline-flex; align-items: center; min-height: 38px; padding: 0 12px; border-radius: 10px; background: #fff; border: 1.5px solid var(--line); font-weight: 700; font-size: 15px; cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none; }
+.tp-slot .pchip { border: 0; min-height: 34px; }
+.pchip.sel { background: var(--ink); color: #fff; border-color: var(--ink); }
+.pchip.dragging { opacity: .35; }
+.pchip.ghost { position: fixed; z-index: 1000; transform: translate(-50%, -60%) scale(1.08); pointer-events: none; box-shadow: 0 6px 18px rgba(0,0,0,.25); }
+.tp-slot.over, .tp-zone.over { outline: 3px solid var(--accent); outline-offset: 1px; }

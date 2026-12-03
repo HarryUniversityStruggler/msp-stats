@@ -8,7 +8,7 @@ import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore, lastScore } from '../stats/index.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
 import { loadEvents, loadMatches, loadSquad, saveEvent, saveMatch, saveSquad } from '../db.js';
-import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, squadToCsv } from '../squad.js';
+import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, normalizePicks, placePlayer, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
 import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
@@ -124,22 +124,85 @@ function paintSetupSwatches() {
 for (const id of ['cUs1', 'cUs2', 'cThem1', 'cThem2']) $(`#${id}`).addEventListener('input', paintSetupSwatches);
 
 // ---------- match-day team (setup screen) ----------
-const ROLES = [['out', 'Out'], ['start', 'Start'], ['sub', 'Sub']];
+// Drag players from the squad bank onto positions (the position sets the
+// number), or onto Subs (any number, 16 up by default). Tap a player then
+// tap a spot does the same thing without dragging.
 function renderTeamPick() {
   banner('');
+  S.picks = normalizePicks(S.picks);
   const squad = sortSquad(S.squad);
-  const count = (role) => squad.filter((p) => S.picks[p.id]?.role === role).length;
+  const byId = Object.fromEntries(squad.map((p) => [p.id, p]));
+  for (const id of Object.keys(S.picks)) if (!byId[id]) delete S.picks[id];
+  const starters = Object.entries(S.picks).filter(([, p]) => p.role === 'start');
+  const subs = Object.entries(S.picks).filter(([, p]) => p.role === 'sub').sort((a, b) => a[1].number - b[1].number);
+  const bank = squad.filter((p) => !S.picks[p.id]);
   $('#teamCount').textContent = squad.length
-    ? `${count('start')} starting, ${count('sub')} subs. Tap Start or Sub for everyone there on the day. Change shirt numbers if needed.`
+    ? `${starters.length} of 15 placed, ${subs.length} subs. Drag players onto positions, or tap a player then tap a spot.`
     : 'No squad list yet. Add your long list with "Edit squad list", or skip this and log by shirt number only.';
-  $('#teamPick').innerHTML = squad.map((p) => {
-    const pk = S.picks[p.id] ?? { role: 'out', number: p.number };
-    return `<div class="pick-row ${pk.role}">
-      <div class="seg">${ROLES.map(([r, l]) => `<button type="button" data-pick="${p.id}" data-role="${r}" class="${pk.role === r ? 'on' : ''}">${l}</button>`).join('')}</div>
-      <input type="number" inputmode="numeric" min="1" max="99" class="num" data-num="${p.id}" value="${pk.number ?? ''}" ${pk.role === 'out' ? 'disabled' : ''} aria-label="Shirt number for ${esc(p.name)}">
-      <span class="pname">${esc(p.name)}</span><em>${esc(p.position)}</em></div>`;
-  }).join('');
+  const chip = (id) => `<span class="pchip ${S.tpSel === id ? 'sel' : ''}" data-drag="${id}">${esc(surnameInitial(byId[id].name))}</span>`;
+  const slot = (n) => {
+    const who = starters.find(([, p]) => p.number === n);
+    return `<div class="tp-slot ${who ? 'full' : ''}" data-drop="slot" data-slot="${n}"><span class="sn">${n}</span>${who ? chip(who[0]) : ''}</div>`;
+  };
+  $('#teamPick').innerHTML = `
+    <div class="tp-field">${FORMATION_ROWS.map((r) => `<div class="tp-row">${r.map(slot).join('')}</div>`).join('')}</div>
+    <div class="tp-zone tp-subs" data-drop="sub"><h4>Subs (${subs.length})</h4>
+      <div class="tp-list">${subs.map(([id, p]) => `<span class="tp-sub">${chip(id)}<input type="number" inputmode="numeric" min="1" max="99" class="num" data-num="${id}" value="${p.number ?? ''}" aria-label="Number for ${esc(byId[id].name)}"></span>`).join('') || '<span class="muted small">Drop subs here</span>'}</div></div>
+    <div class="tp-zone tp-bank" data-drop="bank"><h4>Squad (${bank.length})</h4>
+      <div class="tp-list">${bank.map((p) => chip(p.id)).join('') || '<span class="muted small">Everyone is picked</span>'}</div></div>`;
 }
+
+function dropTarget(el) {
+  const z = el?.closest?.('[data-drop]');
+  if (!z) return null;
+  return z.dataset.drop === 'slot' ? { slot: Number(z.dataset.slot) } : { [z.dataset.drop]: true };
+}
+function place(id, target) {
+  if (!id || !target) return;
+  S.picks = placePlayer(S.picks, id, target);
+  S.tpSel = null;
+  renderTeamPick();
+}
+
+let tpDrag = null;
+$('#teamPick').addEventListener('pointerdown', (e) => {
+  if (e.target.closest('input')) return;
+  const chip = e.target.closest('[data-drag]');
+  tpDrag = { id: chip?.dataset.drag ?? null, chip, x: e.clientX, y: e.clientY, moved: false, ghost: null, over: null, start: e.target };
+});
+document.addEventListener('pointermove', (e) => {
+  if (!tpDrag?.id) return;
+  if (!tpDrag.moved && Math.hypot(e.clientX - tpDrag.x, e.clientY - tpDrag.y) < 8) return;
+  if (!tpDrag.moved) {
+    tpDrag.moved = true;
+    tpDrag.ghost = tpDrag.chip.cloneNode(true);
+    tpDrag.ghost.classList.add('ghost');
+    document.body.appendChild(tpDrag.ghost);
+    tpDrag.chip.classList.add('dragging');
+  }
+  e.preventDefault();
+  Object.assign(tpDrag.ghost.style, { left: `${e.clientX}px`, top: `${e.clientY}px` });
+  const zone = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drop]') ?? null;
+  if (zone !== tpDrag.over) { tpDrag.over?.classList.remove('over'); zone?.classList.add('over'); tpDrag.over = zone; }
+}, { passive: false });
+function endDrag(e, cancelled) {
+  const d = tpDrag;
+  tpDrag = null;
+  if (!d) return;
+  d.ghost?.remove();
+  d.over?.classList.remove('over');
+  d.chip?.classList.remove('dragging');
+  if (cancelled) return;
+  if (d.moved) { place(d.id, dropTarget(document.elementFromPoint(e.clientX, e.clientY))); return; }
+  // A tap: pick a player, or put the picked player here.
+  const target = dropTarget(d.start);
+  const inSlot = d.chip?.closest('[data-drop="slot"]');
+  if (d.id && d.id === S.tpSel) { S.tpSel = null; renderTeamPick(); }
+  else if (d.id && (!S.tpSel || !inSlot)) { S.tpSel = d.id; renderTeamPick(); }
+  else if (S.tpSel && target) place(S.tpSel, target);
+}
+document.addEventListener('pointerup', (e) => endDrag(e, false));
+document.addEventListener('pointercancel', (e) => endDrag(e, true));
 
 const saveSquadNow = () => persist(saveSquad(S.squad));
 
@@ -147,12 +210,7 @@ const saveSquadNow = () => persist(saveSquad(S.squad));
 function handleSetupClick(b) {
   const d = b.dataset;
   if (b.id === 'setupBack') { S.editingSetup = false; startLive(); return true; }
-  if (d.pick) {
-    const p = S.squad.find((x) => x.id === d.pick);
-    const prev = S.picks[d.pick];
-    S.picks[d.pick] = { role: d.role, number: prev?.number ?? p?.number ?? null };
-    renderTeamPick();
-  } else if (b.id === 'editSquad') openSheet({ kind: 'squad' });
+  if (b.id === 'editSquad') openSheet({ kind: 'squad' });
   else if (d.sqAdd !== undefined) {
     const added = parseSquadText($('#sqPaste').value);
     if (!added.length) return true;
@@ -173,7 +231,7 @@ function handleSetupClick(b) {
 function handleSetupChange(t) {
   if (t.dataset.num) {
     const v = t.value === '' ? null : Number(t.value);
-    S.picks[t.dataset.num] = { ...(S.picks[t.dataset.num] ?? { role: 'out' }), number: v };
+    S.picks[t.dataset.num] = { ...(S.picks[t.dataset.num] ?? { role: 'sub' }), number: v };
   } else if (t.dataset.sq) {
     S.squad = S.squad.map((p) => (p.id === t.dataset.sq ? { ...p, [t.dataset.field]: t.dataset.field === 'number' ? (t.value === '' ? null : Number(t.value)) : t.value.trim() } : p));
     saveSquadNow();
@@ -564,6 +622,9 @@ function renderRecent() {
 // ---------- dialogs ----------
 function openSheet(sheet) {
   S.sheet = sheet;
+  // Load the PDF maker as soon as a report button could be pressed, so the
+  // save happens straight away on the tap (iPads refuse a save that comes late).
+  if (sheet.kind === 'export' || sheet.kind === 'half') loadJsPdf().catch(() => {});
   renderSheet();
   if (!$('#sheet').open) $('#sheet').showModal();
 }
@@ -651,12 +712,12 @@ function renderSheet() {
       <p>A 3-page PDF (kickouts, shooting, half by half) to share with the manager.</p>
       <div class="row"><button data-report="half">Half-time report</button><button class="primary" data-report="full">Full report</button></div>
       <h2>Export match</h2>
-      <p>Saves two files: the events CSV and a small match header file. Put both in your match folder on the laptop.</p>
-      <p class="muted">${S.meta.exportedAt ? `Last exported ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Not exported yet.'}</p>
+      <p>Two files for the laptop. Tap each one once and save it to your match folder.</p>
+      <div class="row"><button data-export="csv">1. Events (CSV)</button><button data-export="header">2. Match info (JSON)</button></div>
+      <p class="muted">${S.meta.exportedAt ? `Events last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Not exported yet.'}</p>
       <div class="row end">
         <button class="danger" data-end-match>End match</button>
-        <button data-close>Close</button>
-        <button class="primary" data-export>Download files</button>
+        <button class="primary" data-close>Done</button>
       </div>`;
   }
 }
@@ -698,12 +759,13 @@ async function makeReport(stage) {
   }
 }
 
-function exportMatch() {
+// One file per tap: iPads only let a page save one file per press.
+function exportMatch(kind) {
   const slug = `${S.meta.date}_${(S.meta.opposition || 'match').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
-  download(`${slug}_events.csv`, eventsToCsv(S.log, CONFIG, S.meta.lineup ?? []), 'text/csv');
-  download(`${slug}_header.json`, JSON.stringify(matchHeader(S.meta), null, 2), 'application/json');
+  if (kind === 'header') return download(`${slug}_header.json`, JSON.stringify(matchHeader(S.meta), null, 2), 'application/json');
   S.meta = { ...S.meta, exportedAt: now() };
   saveMeta();
+  return download(`${slug}_events.csv`, eventsToCsv(S.log, CONFIG, S.meta.lineup ?? []), 'text/csv');
 }
 
 // ---------- one click handler for the whole app ----------
@@ -783,7 +845,7 @@ document.addEventListener('click', (e) => {
     S.meta = { ...S.meta, clock: Clock.nextHalf(Clock.stop(S.meta.clock, now())), dir: flip ? (S.meta.dir === 'right' ? 'left' : 'right') : S.meta.dir };
     saveMeta(); closeSheet(); render();
   } else if (d.report) { makeReport(d.report);
-  } else if (d.export !== undefined) { exportMatch(); renderSheet(); }
+  } else if (d.export) { Promise.resolve(exportMatch(d.export)).then(() => S.sheet?.kind === 'export' && renderSheet()); }
   else if (d.endMatch !== undefined) {
     if (!S.meta.exportedAt && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Not exported. Tap again to end'; return; }
     S.meta = { ...S.meta, status: 'finished', clock: Clock.stop(S.meta.clock, now()) };
