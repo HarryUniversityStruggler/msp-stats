@@ -190,9 +190,6 @@ function pitchOutline(k, ox, oy, s, cfg, opts = {}) {
       two.push(P(a, g === 0 ? d : L - d));
     }
     k.draw('#d08a2a'); doc.setLineDashPattern([0.8, 0.8], 0); k.poly(two); doc.setLineDashPattern([], 0); k.draw('#9fb8a6');
-    // posts
-    k.fill('#2d6a3e');
-    for (const off of [-3.25, 3.25]) { const [px, py] = P(W / 2 + off, g); doc.circle(px, py, 0.7, 'F'); }
   }
   return P;
 }
@@ -201,13 +198,12 @@ function marker(k, kind, x, y, r = 1.3) {
   const { doc } = k;
   doc.setLineWidth(0.35);
   if (kind === 'kept') { k.fill(KEPT); k.draw('#0d4d20'); doc.circle(x, y, r, 'FD'); }
-  else if (kind === 'lost') { k.fill('#ffffff'); k.draw(LOST); doc.setLineWidth(0.5); doc.circle(x, y, r, 'FD'); }
-  else if (kind === 'out') { k.draw(GREY); doc.setLineWidth(0.5); doc.line(x - r, y - r, x + r, y + r); doc.line(x - r, y + r, x + r, y - r); }
+  else if (kind === 'lost') { k.fill(LOST); k.draw('#7a1414'); doc.circle(x, y, r, 'FD'); }
+  else if (kind === 'out') { k.draw('#2b3138'); doc.setLineWidth(0.7); doc.line(x - r, y - r, x + r, y + r); doc.line(x - r, y + r, x + r, y - r); }
   else if (kind === 'goal') { k.fill('#3ee07a'); k.draw('#063'); doc.circle(x, y, r * 1.25, 'FD'); k.draw('#1a9a4a'); doc.setLineWidth(0.45); doc.circle(x, y, r * 1.25 + 0.9, 'S'); }
-  else if (kind === 'two_point') { k.fill('#3ee07a'); k.draw('#063'); doc.circle(x, y, r, 'FD'); k.fill(ORANGE); doc.circle(x, y, r * 0.5, 'F'); }
+  else if (kind === 'two_point') { k.fill(ORANGE); k.draw('#1a9a4a'); doc.setLineWidth(0.7); doc.circle(x, y, r * 1.15, 'FD'); }
   else if (kind === 'point') { k.fill('#3ee07a'); k.draw('#063'); doc.circle(x, y, r, 'FD'); }
-  else if (kind === 'blocked') { k.draw(LOST); doc.setLineWidth(0.5); doc.rect(x - r, y - r, 2 * r, 2 * r, 'S'); }
-  else { k.draw(LOST); doc.setLineWidth(0.5); doc.circle(x, y, r, 'S'); } // wide / short
+  else { k.draw(LOST); doc.setLineWidth(0.5); doc.circle(x, y, r, 'S'); } // wide / short / blocked
 }
 
 function legend(k, x, y, items) {
@@ -282,22 +278,26 @@ function pageKickouts(k, R, scope, halves, cfg) {
 
   // Landing maps
   const maps = [['ours', `${R.us} kickouts`, tOurs], ['theirs', `${R.them} kickouts`, tTheirs]];
+  const lastOn = maps.map((m) => m[2]).lastIndexOf(true);
   maps.forEach(([team, title, on], i) => {
     const x = 118 + i * 86;
     const p = panel(k, x, 30, 83, 165, `${title} - where they landed`);
     if (!on) { notTracked(k, p, 'Their kickouts'); return; }
     const { lengthM: L, widthM: W } = cfg.PITCH;
-    const s = Math.min(p.w / W, (p.h - 10) / L);
-    const ox = p.x + (p.w - W * s) / 2;
+    // leave a gutter on the right for the SHORT / MID / LONG labels
+    const s = Math.min((p.w - 8) / W, (p.h - 10) / L);
+    const ox = p.x;
     const P = pitchOutline(k, ox, p.y, s, cfg);
     // zone lines from the kicker's goal
     k.draw('#5a6b7a'); k.doc.setLineWidth(0.35); k.doc.setLineDashPattern([1.5, 1], 0);
     for (const d of [cfg.KICKOUT.midStartM, longStartM(cfg)]) k.poly([P(0, d), P(W, d)]);
     k.doc.setLineDashPattern([], 0);
     k.font(6, 'bold'); k.ink('#5a6b7a');
-    k.text('SHORT', P(W, 2)[0] - 1, P(W, 2)[1], { align: 'right' });
-    k.text('MID', P(W, cfg.KICKOUT.midStartM + 2)[0] - 1, P(W, cfg.KICKOUT.midStartM + 2)[1], { align: 'right' });
-    k.text('LONG', P(W, longStartM(cfg) + 2)[0] - 1, P(W, longStartM(cfg) + 2)[1], { align: 'right' });
+    if (i === lastOn) {
+    k.text('SHORT', P(W, 2)[0] + 0.8, P(W, 2)[1]);
+    k.text('MID', P(W, cfg.KICKOUT.midStartM + 2)[0] + 0.8, P(W, cfg.KICKOUT.midStartM + 2)[1]);
+    k.text('LONG', P(W, longStartM(cfg) + 2)[0] + 0.8, P(W, longStartM(cfg) + 2)[1]);
+    }
     const evs = R.kickouts[team];
     for (const ev of evs) {
       if (ev.x == null) continue;
@@ -362,46 +362,47 @@ function pageShooting(k, R, scope, cfg) {
   table(k, a, ['', ''], rows, { widths: [0.68, 0.32], rowH: 8.5 });
 
   // Shot map: half pitch, their goal at the top
-  a = panel(k, 118, 30, 95, 101, `${R.us} shot map`);
+  a = panel(k, 118, 30, 124, 120, `${R.us} shot map`);
   const { lengthM: L, widthM: W } = cfg.PITCH;
   const shown = 68;
-  const s = Math.min(a.w / W, (a.h - 9) / shown);
+  const s = Math.min(a.w / W, (a.h - 12) / shown);
   const ox = a.x + (a.w - W * s) / 2;
   // draw a full pitch flipped so their goal (y = L) is at the top, clipped to `shown` metres
   const Pflip = pitchOutline(k, ox, a.y, s, cfg, { lengthShown: shown, flip: true });
   const toPg = (x, y) => Pflip(x, L - y);
   const order = { wide: 0, short: 0, blocked: 0, point: 1, two_point: 2, goal: 3 };
   const shots = [...R.shots].filter((sh) => sh.x != null && L - sh.y <= shown).sort((p, q) => order[p.outcome] - order[q.outcome]);
-  for (const sh of shots) { const [px, py] = toPg(sh.x, sh.y); marker(k, sh.outcome, px, py, 1.3); }
+  for (const sh of shots) { const [px, py] = toPg(sh.x, sh.y); marker(k, sh.outcome, px, py, 1.6); }
   const offMap = R.shots.filter((sh) => sh.x == null || L - sh.y > shown).length;
-  legend(k, a.x, a.y + shown * s + 6, [['goal', 'Goal'], ['two_point', '2-pt'], ['point', 'Point'], ['wide', 'Wide/short'], ['blocked', 'Blocked']]);
+  legend(k, a.x, a.y + shown * s + 6, [['goal', 'Goal'], ['two_point', '2-pointer'], ['point', 'Point'], ['wide', 'Miss (wide, short, blocked)']]);
   if (offMap) { k.font(6.5); k.ink(MUTED); k.text(`${offMap} not shown (no spot or past 65 m)`, a.x + a.w, a.y + shown * s + 12, { align: 'right' }); }
 
   // Distance bands
-  a = panel(k, 118, 135, 95, 60, 'Shooting by distance');
+  a = panel(k, 118, 154, 169, 41, 'Shooting by distance');
   const max = Math.max(1, ...S.bands.map((b) => b.d));
   S.bands.forEach((b, i) => {
-    const yy = a.y + 2 + i * 15;
+    const yy = a.y - 1 + i * 9.4;
     k.font(8, 'bold'); k.ink(INK); k.text(b.label, a.x, yy + 3.6);
-    const bx = a.x + 24; const bw = a.w - 24 - 26;
+    const bx = a.x + 26; const bw = a.w - 26 - 44;
     k.box(bx, yy, (bw * b.d) / max, 5, '#d7dde3');
     if (b.n) k.box(bx, yy, (bw * b.n) / max, 5, cUs);
-    k.font(7.5); k.ink(INK);
-    k.text(b.d ? `${b.n}/${b.d}  ${b.pct}%` : '-', a.x + a.w, yy + 3.6, { align: 'right' });
-    k.font(6.5); k.ink(MUTED); k.text(b.d ? `${b.points} pts` : '', bx, yy + 8.6);
+    k.font(8); k.ink(INK);
+    k.text(b.d ? `${b.n}/${b.d}  (${b.pct}%)` : '-', a.x + a.w - 16, yy + 3.6, { align: 'right' });
+    k.ink(MUTED); k.text(b.d ? `${b.points} pts` : '', a.x + a.w, yy + 3.6, { align: 'right' });
   });
 
   // Scorers
-  a = panel(k, 217, 30, 70, 165, 'Scorers');
+  a = panel(k, 246, 30, 41, 120, 'Scorers');
   if (!R.scorers.length) { k.font(9); k.ink(MUTED); k.text('No scores yet.', a.x, a.y + 4); }
   const top = R.scorers[0]?.total || 1;
-  R.scorers.slice(0, 15).forEach((r, i) => {
-    const yy = a.y + i * 9.6;
-    k.font(8.5, i === 0 ? 'bold' : 'normal'); k.ink(INK);
-    k.text(k.fit(r.name, a.w - 22), a.x, yy + 3.5);
-    k.font(8.5, 'bold'); k.text(r.text, a.x + a.w, yy + 3.5, { align: 'right' });
-    k.box(a.x, yy + 5, ((a.w - 2) * r.total) / top, 1.6, cUs);
+  R.scorers.slice(0, 8).forEach((r, i) => {
+    const yy = a.y + i * 13;
+    k.font(8, 'bold'); k.ink(INK);
+    k.text(k.fit(r.name, a.w), a.x, yy + 3);
+    k.font(8); k.text(r.text, a.x, yy + 7.3);
+    k.box(a.x, yy + 8.8, (a.w * r.total) / top, 1.4, cUs);
   });
+  if (R.scorers.length > 8) { k.font(7); k.ink(MUTED); k.text(`+${R.scorers.length - 8} more`, a.x, a.y + 8 * 13 + 2); }
 
   footer(k, R, `Shooting: ${S.scores} scores from ${S.shots} shots (${pc(S.accuracy)})  ·  ${S.points} points  ·  ${S.ptsPerShot == null ? '-' : S.ptsPerShot.toFixed(2)} points per shot`);
 }
