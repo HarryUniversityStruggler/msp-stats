@@ -59,6 +59,15 @@ export function formatClock(ms, half, cfg = CONFIG) {
   return ms > len ? `${fmt(len)} +${fmt(ms - len)}` : fmt(ms);
 }
 
+// The clock on screen counts DOWN from the half length (35:00 -> 0:00),
+// then shows added time as a minus: "-1:23".
+export function formatCountdown(ms, half, cfg = CONFIG) {
+  const left = halfLengthMs(half, cfg) - ms;
+  const s = Math.floor(Math.abs(left) / 1000);
+  const t = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  return left < 0 ? `-${t}` : t;
+}
+
 // Minute shown in lists and the CSV, e.g. 23 or "35+2".
 export function matchMinute(ms) {
   return Math.floor(ms / 60000);

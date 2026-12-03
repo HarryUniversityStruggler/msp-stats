@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CONFIG } from '../src/config.js';
 import { beyondTwoPointArc, fromView, kickoutZone, toView } from '../src/pitch.js';
-import { elapsedMs, formatClock, formatDuration, msSince, newClock, nextHalf, nudge, start, stop } from '../src/clock.js';
+import { elapsedMs, formatClock, formatCountdown, formatDuration, msSince, newClock, nextHalf, nudge, start, stop } from '../src/clock.js';
 import { lastScore } from '../src/stats/score.js';
 import { CSV_COLUMNS, eventsToCsv } from '../src/csv.js';
 import { makeLog } from './helpers.js';
@@ -73,4 +73,11 @@ test('time since the last score, for each team, across half time', () => {
   const c2 = { half: 2, runningSince: null, bankedMs: 3 * 60000 };
   assert.equal(formatDuration(msSince(lastScore(log, 'ours'), c2, 0)), '8:00');
   assert.equal(msSince(lastScore([], 'ours'), c2, 0), null);
+});
+
+test('clock counts down from 35:00, then shows added time as a minus', () => {
+  assert.equal(formatCountdown(0, 1), '35:00');
+  assert.equal(formatCountdown(10 * 60000 + 1500, 1), '24:58');
+  assert.equal(formatCountdown(35 * 60000, 1), '0:00');
+  assert.equal(formatCountdown(36 * 60000 + 23000, 1), '-1:23');
 });

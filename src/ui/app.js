@@ -11,6 +11,7 @@ import { loadEvents, loadMatches, loadSquad, saveEvent, saveMatch, saveSquad } f
 import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, normalizePicks, placePlayer, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
 import { PLACEHOLDER_SQUAD } from '../placeholder-squad.js';
+import { zipFiles } from '../zip.js';
 import { makeReportPdf, reportFileName } from '../report/pdf.js';
 
 const $ = (s) => document.querySelector(s);
@@ -327,13 +328,12 @@ function logEvent(fields) {
   S.recent = [...S.recent, { id: ev.id, at: t }].slice(-CONFIG.RECENT_MAX);
   setTimeout(renderRecent, CONFIG.UNDO_WINDOW_MS + 50);
   render();
-  if (!Clock.isRunning(S.meta.clock)) clockReminder();
 }
 
 // Logged with the clock stopped: every event gets the same time, so say so.
 let reminderTimer = null;
 function clockReminder() {
-  banner("The clock isn't running. Tap Start so events get the right time.");
+  banner('Start the clock first. Nothing was logged.');
   $('#clockToggle').classList.add('nudge');
   clearTimeout(reminderTimer);
   reminderTimer = setTimeout(() => banner(''), 4000);
@@ -408,7 +408,7 @@ function playerChips(selected, attr = 'data-player') {
   return `<div class="chips">${chips.join('')}<button class="chip more" data-subs>${S.showSubs ? 'Less' : 'Subs'}</button></div>`;
 }
 
-const nameTag = (p) => `<span class="nm">${esc(surnameInitial(p.name))}</span><small>${p.number}</small>`;
+const nameTag = (p) => `<small>${p.number}</small><span class="nm">${esc(surnameInitial(p.name))}</span>`;
 
 // The 15 on the pitch, laid out like the team sheet. Subs are swapped in here.
 function fieldChips(selected) {
@@ -604,7 +604,9 @@ function setView(view) {
 function renderClock() {
   const c = S.meta.clock;
   $('#halfLabel').textContent = Clock.halfLabel(c.half);
-  $('#clockTime').textContent = Clock.formatClock(Clock.elapsedMs(c, now()), c.half);
+  const left = Clock.halfLengthMs(c.half) - Clock.elapsedMs(c, now());
+  $('#clockTime').textContent = Clock.formatCountdown(Clock.elapsedMs(c, now()), c.half);
+  $('#clockTime').classList.toggle('over', left < 0);
   $('#clockToggle').textContent = Clock.isRunning(c) ? 'Pause' : 'Start';
   $('#clockToggle').classList.toggle('primary', !Clock.isRunning(c));
   if (Clock.isRunning(c)) $('#clockToggle').classList.remove('nudge');
@@ -726,16 +728,15 @@ function renderSheet() {
       </div>
       <div class="row end"><button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'export') {
-    d.innerHTML = `<h2>Manager report</h2>
-      <p>A 3-page PDF (kickouts, shooting, half by half) to share with the manager.</p>
-      <div class="row"><button data-report="half">Half-time report</button><button class="primary" data-report="full">Full report</button></div>
-      <h2>Export match</h2>
-      <p>Two files for the laptop. Tap each one once and save it to your match folder.</p>
-      <div class="row"><button data-export="csv">1. Events (CSV)</button><button data-export="header">2. Match info (JSON)</button></div>
-      <p class="muted">${S.meta.exportedAt ? `Events last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Not exported yet.'}</p>
-      <div class="row end">
-        <button class="primary" data-close>Done</button>
-      </div>`;
+    d.innerHTML = `<h2>Export</h2>
+      <p class="muted">Pick what to save. Each one is a single file.</p>
+      <div class="export-list">
+        <button data-report="half"><b>Half-time report</b><small>PDF for the manager, 1st half</small></button>
+        <button data-report="full"><b>Full-time report</b><small>PDF for the manager, whole match</small></button>
+        <button data-export="zip"><b>Full match data</b><small>Events CSV + match info JSON in one .zip, for the laptop</small></button>
+      </div>
+      <p class="muted">${S.meta.exportedAt ? `Match data last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Match data not saved yet.'}</p>
+      <div class="row end"><button class="primary" data-close>Done</button></div>`;
   }
 }
 
@@ -776,13 +777,17 @@ async function makeReport(stage) {
   }
 }
 
-// One file per tap: iPads only let a page save one file per press.
+// One file per tap (iPads only let a page save one file per press), so the
+// CSV and JSON go out together in one .zip.
 function exportMatch(kind) {
   const slug = `${S.meta.date}_${(S.meta.opposition || 'match').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
-  if (kind === 'header') return download(`${slug}_header.json`, JSON.stringify(matchHeader(S.meta), null, 2), 'application/json');
   S.meta = { ...S.meta, exportedAt: now() };
   saveMeta();
-  return download(`${slug}_events.csv`, eventsToCsv(S.log, CONFIG, S.meta.lineup ?? []), 'text/csv');
+  const zip = zipFiles([
+    { name: `${slug}_events.csv`, text: eventsToCsv(S.log, CONFIG, S.meta.lineup ?? []) },
+    { name: `${slug}_header.json`, text: JSON.stringify(matchHeader(S.meta), null, 2) },
+  ]);
+  return download(`${slug}_match.zip`, zip, 'application/zip');
 }
 
 // ---------- one click handler for the whole app ----------
@@ -794,6 +799,9 @@ document.addEventListener('click', (e) => {
   const d = b.dataset;
   const inSheet = !!b.closest('#sheet');
   const editing = inSheet && S.sheet?.kind === 'edit' ? byId(S.sheet.id) : null;
+  // Nothing is logged while the clock is stopped (corrections to their score are fine).
+  const logs = d.attack || d.ko || (d.opp && Number(d.delta) > 0) || (d.fieldPlayer && S.subMode?.onId);
+  if (logs && !Clock.isRunning(S.meta.clock)) { clockReminder(); return; }
 
   if (d.mode) { S.mode = d.mode; S.pending = blankPending(); render(); }
   else if (d.subs !== undefined) { S.showSubs = !S.showSubs; render(); if (S.sheet) renderSheet(); }
