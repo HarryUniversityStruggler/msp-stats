@@ -375,6 +375,7 @@ function logEvent(fields) {
   S.recent = [...S.recent, { id: ev.id, at: t }].slice(-CONFIG.RECENT_MAX);
   setTimeout(renderRecent, CONFIG.UNDO_WINDOW_MS + 50);
   render();
+  return ev;
 }
 
 // Logged with the clock stopped: every event gets the same time, so say so.
@@ -620,11 +621,34 @@ function renderStatsView() {
 
   if (!statsPitch) statsPitch = createPitch($('#statsPitch'), { onTap: () => {} });
   statsPitch.render({ dir: 'right', mode: 'attack', shots: shotList(S.log), kickouts: [], koTeam: 'ours', koZones: {}, pending: null });
+  fitStats();
 }
+
+// Shrink each stats column just enough to fit the screen (no scrolling).
+function fitStats() {
+  const v = $('#statsView');
+  if (v.hidden || matchMedia('(max-width: 600px)').matches) return;
+  const cs = getComputedStyle(v);
+  const avail = v.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  for (const col of v.children) {
+    col.style.zoom = '';
+    // Zooming changes the column's width too (so the pitch's height), so refine a few times.
+    let z = 1;
+    for (let i = 0; i < 5; i++) {
+      const h = col.getBoundingClientRect().height;
+      if (h <= avail + 1 && (z === 1 || h > avail - 16)) break;
+      z = Math.max(0.5, Math.min(1, z * (avail / h) * 0.98));
+      col.style.zoom = z === 1 ? '' : String(z);
+    }
+  }
+}
+addEventListener('resize', () => fitStats());
+
 
 function setView(view) {
   const stats = view === 'stats';
   $('#statsView').hidden = !stats;
+  $('#live').classList.toggle('stats-on', stats);
   document.querySelector('.live-main').hidden = stats;
   $('#viewToggle').textContent = stats ? 'Back to logging' : 'Stats';
   $('#viewToggle').classList.toggle('on', stats);
@@ -775,6 +799,16 @@ function renderSheet() {
         <button data-sq-export>Export list</button>
       </div>
       <div class="row end"><button class="primary" data-close>Done</button></div>`;
+  } else if (sh.kind === 'scorer') {
+    const ev = byId(sh.id);
+    const lineup = S.meta?.lineup ?? [];
+    const chip = (n, p) => `<button class="chip ${p ? 'named' : ''}" data-scorer="${n}">${p ? nameTag(p) : n}</button>`;
+    const slots = lineup.length ? fieldState(lineup, S.log).slots : null;
+    const rows = FORMATION_ROWS.map((r) => `<div class="frow">${r.map((i) => (slots ? (slots[i - 1] ? chip(slots[i - 1].number, slots[i - 1]) : '<span class="chip empty"></span>') : chip(i))).join('')}</div>`).join('');
+    d.innerHTML = `<h2>Who scored the ${esc(EVENT_TYPES.attack.outcomes[ev.outcome].label.toLowerCase())}?</h2>
+      <p class="muted">Players on the pitch now.</p>
+      <div class="formation scorer-pick">${rows}</div>
+      <div class="row end"><button data-scorer-skip>Skip</button></div>`;
   } else if (sh.kind === 'export') {
     const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
     d.innerHTML = `<h2>Export</h2>
@@ -932,9 +966,11 @@ document.addEventListener('click', (e) => {
   else if (d.attack) {
     const shot = EVENT_TYPES.attack.outcomes[d.attack].shot;
     const p = S.pending;
-    logEvent({ type: 'attack', outcome: d.attack, player: p.player, x: p.x, y: p.y, fromFree: shot && p.fromFree });
+    const ev = logEvent({ type: 'attack', outcome: d.attack, player: p.player, x: p.x, y: p.y, fromFree: shot && p.fromFree });
     S.pending = blankPending();
     render();
+    // A score with no player picked: ask who scored (players on the pitch now).
+    if (EVENT_TYPES.attack.outcomes[d.attack].score && p.player == null) openSheet({ kind: 'scorer', id: ev.id });
   } else if (d.ko) {
     const [we, contest] = d.ko.split('-');
     logEvent({ type: 'kickout', team: S.mode, outcome: kickoutOutcome(S.mode, we === '1', contest), x: S.pending.x, y: S.pending.y });
@@ -978,6 +1014,12 @@ document.addEventListener('click', (e) => {
     const flip = $('#flipNext').checked;
     S.meta = { ...S.meta, clock: Clock.nextHalf(Clock.stop(S.meta.clock, now())), dir: flip ? (S.meta.dir === 'right' ? 'left' : 'right') : S.meta.dir };
     saveMeta(); closeSheet(); render();
+  } else if (d.scorer && S.sheet?.kind === 'scorer') {
+    const n = Number(d.scorer);
+    const id = S.sheet.id;
+    closeSheet();
+    if (byId(id)) patchEvent(id, { player: n, playerId: playerIdFor(n) });
+  } else if (d.scorerSkip !== undefined) { closeSheet();
   } else if (d.pickFile) { prepareFile(d.pickFile);
   } else if (d.saveFile !== undefined) { saveFile(); }
   else if (d.endMatch !== undefined) {

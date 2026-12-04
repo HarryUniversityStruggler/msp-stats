@@ -216,7 +216,6 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
   .live-main { grid-template-columns: 1fr; }
   .pitch-area { padding: 8px; }
   .pitch-wrap { flex: none; }
-  .stats-view { grid-template-columns: 1fr; }
   .panel { border-left: 0; border-top: 1px solid var(--line); overflow: visible; }
   .scores { margin-left: 0; }
   .recent { position: fixed; bottom: 16px; left: 16px; z-index: 5; flex-direction: column-reverse; }
@@ -318,3 +317,9 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
 .save-box.bad { color: var(--miss); }
 .save-name { font-weight: 600; word-break: break-all; }
 .save-box small { color: var(--muted); font-size: 13px; }
+
+/* Stats view: two columns on any iPad; each column is shrunk to fit the
+   screen (see fitStats in app.js) so the page never scrolls. */
+.stats-view { overscroll-behavior: none; align-items: start; }
+@media (max-width: 600px) { .stats-view { grid-template-columns: 1fr; } }
+.live.stats-on { height: 100%; min-height: 0; overflow: hidden; }
