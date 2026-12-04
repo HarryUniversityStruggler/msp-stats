@@ -310,3 +310,11 @@ textarea { font: inherit; font-size: 16px; width: 100%; padding: 10px; border: 1
 .saved-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
 .btn-like { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; cursor: pointer; }
 .vh { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+
+/* Export: pick, then save */
+.export-list button.on { border-color: var(--score); box-shadow: inset 0 0 0 2px var(--score); }
+.save-box { display: grid; gap: 8px; justify-items: start; padding: 12px 14px; border: 1.5px dashed var(--line); border-radius: 12px; margin: 6px 0 10px; }
+.save-box.good { border-style: solid; border-color: var(--score); }
+.save-box.bad { color: var(--miss); }
+.save-name { font-weight: 600; word-break: break-all; }
+.save-box small { color: var(--muted); font-size: 13px; }

@@ -688,6 +688,7 @@ function renderRecent() {
 
 // ---------- dialogs ----------
 function openSheet(sheet) {
+  if (sheet.kind !== S.sheet?.kind) S.exportFile = null;
   S.sheet = sheet;
   // Load the PDF maker as soon as a report button could be pressed, so the
   // save happens straight away on the tap (iPads refuse a save that comes late).
@@ -743,7 +744,7 @@ function renderSheet() {
     const gaps = sortEvents(activeEvents(S.log)).filter((ev) => ev.half === c.half && missingDetails(ev, S.meta.tracked).length);
     d.innerHTML = `<h2>End of ${esc(Clock.halfLabel(c.half))}</h2>
       ${gaps.length ? `<p>${gaps.length} event${gaps.length > 1 ? 's are' : ' is'} missing details. Tap to fill in, or carry on.</p><div class="ev-list">${gaps.map((ev) => eventLine(ev, nums)).join('')}</div>` : '<p>No missing details. ✓</p>'}
-      ${c.half === 1 ? '<div class="row"><button data-report="half">Half-time report (PDF)</button></div>' : ''}
+      ${c.half === 1 ? `<div class="export-list"><button class="${S.exportFile?.kind === 'half' ? 'on' : ''}" data-pick-file="half"><b>Half-time report</b><small>PDF for the manager</small></button></div>${S.exportFile ? saveBoxHtml() : ''}` : ''}
       <label class="toggle inline"><input type="checkbox" id="flipNext" checked><span>Flip ends for the next half</span></label>
       <div class="row end"><button data-close>Cancel</button>${c.half >= 2 ? '<button class="danger" data-end-match>End match (full time)</button>' : ''}<button class="primary" data-confirm-half>Go to ${esc(Clock.halfLabel(c.half + 1))}</button></div>`;
   } else if (sh.kind === 'opp') {
@@ -775,15 +776,17 @@ function renderSheet() {
       </div>
       <div class="row end"><button class="primary" data-close>Done</button></div>`;
   } else if (sh.kind === 'export') {
+    const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
     d.innerHTML = `<h2>Export</h2>
-      <p class="muted">Pick what to save. Each one is a single file.</p>
+      <p class="muted">1. Pick what to save. 2. Tap <b>Save file</b>.</p>
       <div class="export-list">
-        <button data-report="half"><b>Half-time report</b><small>PDF for the manager, 1st half</small></button>
-        <button data-report="full"><b>Full-time report</b><small>PDF for the manager, whole match</small></button>
-        <button data-export="zip"><b>Full match data</b><small>Events CSV + match info JSON in one .zip, for the laptop</small></button>
+        ${pick('half', 'Half-time report', 'PDF for the manager, 1st half')}
+        ${pick('full', 'Full-time report', 'PDF for the manager, whole match')}
+        ${pick('zip', 'Full match data', 'Events CSV + match info JSON in one .zip, for the laptop and backup')}
       </div>
+      ${saveBoxHtml()}
       <p class="muted">${S.meta.exportedAt ? `Match data last saved ${new Date(S.meta.exportedAt).toLocaleTimeString()}.` : 'Match data not saved yet.'}</p>
-      <div class="row end"><button class="primary" data-close>Done</button></div>`;
+      <div class="row end"><button data-close>Close</button></div>`;
   }
 }
 
@@ -810,31 +813,90 @@ function loadJsPdf() {
   return jsPdfLoading;
 }
 
-async function makeReport(stage) {
-  banner('Making the report…');
-  try {
-    const JsPDF = await loadJsPdf();
-    const doc = makeReportPdf(JsPDF, S.meta, S.log, stage, CONFIG);
-    await download(reportFileName(S.meta, stage, CONFIG), doc.output('arraybuffer'), 'application/pdf');
-    banner('');
-  } catch (err) {
-    console.error(err);
-    banner(`Report failed: ${err.message}`);
-    setTimeout(() => banner(''), 5000);
-  }
+// Saving is two taps on purpose: tap 1 makes the file, tap 2 saves it.
+// iPads only open the save/share menu straight from a tap, so the file
+// must be ready before that tap.
+const FILE_LABELS = { half: 'Half-time report', full: 'Full-time report', zip: 'Full match data' };
+
+function matchSlug() {
+  return `${S.meta.date}_${(S.meta.opposition || 'match').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
 }
 
-// One file per tap (iPads only let a page save one file per press), so the
-// CSV and JSON go out together in one .zip.
-function exportMatch(kind) {
-  const slug = `${S.meta.date}_${(S.meta.opposition || 'match').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
-  S.meta = { ...S.meta, exportedAt: now() };
-  saveMeta();
-  const zip = zipFiles([
-    { name: `${slug}_events.csv`, text: eventsToCsv(S.log, CONFIG, S.meta.lineup ?? []) },
-    { name: `${slug}_header.json`, text: JSON.stringify(matchHeader(S.meta), null, 2) },
-  ]);
-  return download(`${slug}_match.zip`, zip, 'application/zip');
+async function prepareFile(kind) {
+  S.exportFile = { kind, status: 'making' };
+  renderSheet();
+  try {
+    let name; let data; let type;
+    if (kind === 'zip') {
+      const slug = matchSlug();
+      const meta = { ...S.meta, exportedAt: now() };
+      data = zipFiles([
+        { name: `${slug}_events.csv`, text: eventsToCsv(S.log, CONFIG, S.meta.lineup ?? []) },
+        { name: `${slug}_header.json`, text: JSON.stringify(matchHeader(meta), null, 2) },
+      ]);
+      name = `${slug}_match.zip`; type = 'application/zip';
+    } else {
+      const JsPDF = await loadJsPdf();
+      data = makeReportPdf(JsPDF, S.meta, S.log, kind, CONFIG).output('arraybuffer');
+      name = reportFileName(S.meta, kind, CONFIG); type = 'application/pdf';
+    }
+    if (S.exportFile?.kind !== kind) return; // picked something else meanwhile
+    S.exportFile = { kind, status: 'ready', name, data, type };
+  } catch (err) {
+    console.error(err);
+    S.exportFile = { kind, status: 'error', message: err.message };
+  }
+  if (S.sheet) renderSheet();
+}
+
+function saveBoxHtml() {
+  const f = S.exportFile;
+  if (!f) return '<div class="save-box muted">Nothing picked yet.</div>';
+  const label = FILE_LABELS[f.kind];
+  if (f.status === 'making') return `<div class="save-box muted">Making the ${label.toLowerCase()}…</div>`;
+  if (f.status === 'error') return `<div class="save-box bad">Could not make the ${label.toLowerCase()}: ${esc(f.message)}</div>`;
+  const note = {
+    ready: 'Opens the iPad save menu: pick <b>Save to Files</b> (iCloud Drive or OneDrive), AirDrop, Mail…',
+    saved: '✓ Saved. Pick another file above, or Close.',
+    downloaded: '✓ Sent to your Downloads folder.',
+    cancelled: 'Not saved (menu closed). Tap Save file to try again.',
+    failed: `Not saved: ${esc(f.message ?? '')}. Tap Save file to try again.`,
+  }[f.status];
+  return `<div class="save-box ${f.status === 'saved' || f.status === 'downloaded' ? 'good' : ''}">
+    <div class="save-name">${esc(f.name)}</div>
+    <button class="primary big" data-save-file>Save file…</button>
+    <small>${note}</small></div>`;
+}
+
+function markSaved(f, status) {
+  f.status = status;
+  if (f.kind === 'zip') { S.meta = { ...S.meta, exportedAt: now() }; saveMeta(); }
+}
+
+// Must run straight from the tap (no waiting before navigator.share).
+function saveFile() {
+  const f = S.exportFile;
+  if (!f?.data) return;
+  const file = new File([f.data], f.name, { type: f.type });
+  const touch = navigator.maxTouchPoints > 0; // iPad: share menu; laptop: normal download
+  if (touch && navigator.canShare?.({ files: [file] })) {
+    navigator.share({ files: [file] })
+      .then(() => markSaved(f, 'saved'))
+      .catch((err) => {
+        if (err.name === 'AbortError') f.status = 'cancelled';
+        else if (err.name === 'NotAllowedError') return fallbackDownload(f);
+        else { f.status = 'failed'; f.message = err.message; }
+      })
+      .finally(() => S.sheet && renderSheet());
+    return;
+  }
+  fallbackDownload(f);
+}
+
+async function fallbackDownload(f) {
+  try { await download(f.name, f.data, f.type); markSaved(f, 'downloaded'); }
+  catch (err) { f.status = 'failed'; f.message = err.message; }
+  if (S.sheet) renderSheet();
 }
 
 // ---------- one click handler for the whole app ----------
@@ -916,8 +978,8 @@ document.addEventListener('click', (e) => {
     const flip = $('#flipNext').checked;
     S.meta = { ...S.meta, clock: Clock.nextHalf(Clock.stop(S.meta.clock, now())), dir: flip ? (S.meta.dir === 'right' ? 'left' : 'right') : S.meta.dir };
     saveMeta(); closeSheet(); render();
-  } else if (d.report) { makeReport(d.report);
-  } else if (d.export) { Promise.resolve(exportMatch(d.export)).then(() => S.sheet?.kind === 'export' && renderSheet()); }
+  } else if (d.pickFile) { prepareFile(d.pickFile);
+  } else if (d.saveFile !== undefined) { saveFile(); }
   else if (d.endMatch !== undefined) {
     if (!S.meta.exportedAt && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Not exported. Tap again to end'; return; }
     S.meta = { ...S.meta, status: 'finished', clock: Clock.stop(S.meta.clock, now()) };
