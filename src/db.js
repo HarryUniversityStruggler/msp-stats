@@ -40,5 +40,7 @@ export const loadSquad = () => run('squad', 'readonly', (s) => s.getAll());
 export const saveSquad = (players) => run('squad', 'readwrite', (s) => { s.clear(); players.forEach((p) => s.put(p)); });
 export const loadEvents = (matchId) => run('events', 'readonly', (s) => s.index('matchId').getAll(matchId));
 // Saved pick-lists: { id: 'opposition' | 'venue', items: [string] }
-export const loadList = (id) => run('lists', 'readonly', (s) => s.get(id)).then((r) => r?.items ?? []);
-export const saveList = (id, items) => run('lists', 'readwrite', (s) => s.put({ id, items }));
+// preloaded: true once the starting entries have been added (so removals stick).
+export const loadListRecord = (id) => run('lists', 'readonly', (s) => s.get(id)).then((r) => r ?? { id, items: [], preloaded: false });
+export const loadList = (id) => loadListRecord(id).then((r) => r.items);
+export const saveList = (id, items) => run('lists', 'readwrite', (s) => s.put({ id, items, preloaded: true }));

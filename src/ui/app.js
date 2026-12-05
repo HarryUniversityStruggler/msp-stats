@@ -8,8 +8,9 @@ import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore, lastScore } from '../stats/index.js';
 import { matchResult, seasonSummary } from '../stats/season.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
-import { loadEvents, loadList, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
+import { loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
 import { addToList, isListed, removeFromList, searchList } from '../picklist.js';
+import { PRELOADED_LISTS } from '../preloaded-lists.js';
 import { matchesFromFiles, unzipFiles } from '../import.js';
 import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, normalizePicks, placePlayer, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
@@ -77,8 +78,13 @@ async function boot() {
     saveSquad(S.squad).catch(() => {});
   }
   for (const [id, field] of [['opposition', 'opposition'], ['venue', 'venue']]) {
-    let items = await loadList(id).catch(() => []);
-    if (!items.length) for (const m of matches) items = addToList(items, m[field]);
+    const rec = await loadListRecord(id).catch(() => ({ items: [], preloaded: true }));
+    let items = rec.items;
+    if (!rec.preloaded) {
+      for (const name of PRELOADED_LISTS[id]) items = addToList(items, name);
+      for (const m of matches) items = addToList(items, m[field]);
+      saveList(id, items).catch(() => {});
+    }
     S.lists[id] = items;
   }
   const lastWithTeam = matches.filter((m) => m.lineup?.length).sort((a, b) => b.createdAt - a.createdAt)[0];
