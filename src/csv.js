@@ -50,8 +50,11 @@ export function matchHeader(meta, cfg = CONFIG) {
     date: meta.date,
     venue: meta.venue,
     competition: meta.competition,
+    camera_position: meta.camera || null, // VEO: stand_side | far_side | behind_goal | other
     tracked: meta.tracked,
     lineup: meta.lineup ?? [],
+    colours: meta.colours ?? null,
+    created_at: meta.createdAt ? new Date(meta.createdAt).toISOString() : null,
     pitch_m: cfg.PITCH,
     attack_start_line_m: cfg.ATTACK_START_LINE_M,
     kickout_zones_m: cfg.KICKOUT,

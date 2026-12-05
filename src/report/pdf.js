@@ -298,6 +298,9 @@ function pageKickouts(k, R, scope, halves, cfg) {
     k.text('MID', P(W, cfg.KICKOUT.midStartM + 2)[0] + 0.8, P(W, cfg.KICKOUT.midStartM + 2)[1]);
     k.text('LONG', P(W, longStartM(cfg) + 2)[0] + 0.8, P(W, longStartM(cfg) + 2)[1]);
     }
+    // Where the kickout is taken from: a small white ball on the middle of the kicker's 20 m line
+    const [bx, by] = P(W / 2, 20);
+    k.fill('#ffffff'); k.draw(INK); k.doc.setLineWidth(0.35); k.doc.circle(bx, by, 1.0, 'FD');
     const evs = R.kickouts[team];
     for (const ev of evs) {
       if (ev.x == null) continue;
@@ -311,7 +314,7 @@ function pageKickouts(k, R, scope, halves, cfg) {
     const below = p.y + L * s + 6;
     legend(k, p.x, below, [['kept', 'Kept'], ['lost', 'Lost'], ['out', 'Out']]);
     k.font(6.5); k.ink(MUTED);
-    k.text(`Kicked from the bottom${noSpot ? `  ·  ${noSpot} not placed` : ''}`, p.x + p.w, below, { align: 'right' });
+    if (noSpot) k.text(`${noSpot} not placed`, p.x + p.w, below, { align: 'right' });
     const ks = kickoutSummary(scope, team, 'all', cfg);
     k.font(8, 'bold'); k.ink(INK);
     k.text(`Kept ${ndp(ks.kept)}`, p.x, below + 8);
