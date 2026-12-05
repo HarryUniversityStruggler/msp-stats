@@ -6,6 +6,7 @@ import { EVENT_TYPES, createEvent, describe, isShot, kickoutOutcome, kickoutWeWo
 import { appendEvent, activeEvents, attackNumbers, deleteEvent, lastActive, nextSeq, sortEvents, updateEvent } from '../log.js';
 import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore, lastScore } from '../stats/index.js';
+import { matchResult, seasonSummary } from '../stats/season.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
 import { loadEvents, loadMatches, loadSquad, saveEvent, saveMatch, saveSquad } from '../db.js';
 import { matchesFromFiles, unzipFiles } from '../import.js';
@@ -53,7 +54,7 @@ function banner(text) {
 }
 
 function show(id) {
-  for (const s of ['setup', 'resume', 'live']) $(`#${s}`).hidden = s !== id;
+  for (const s of ['home', 'setup', 'live', 'matches', 'season']) $(`#${s}`).hidden = s !== id;
 }
 
 // ---------- boot / setup / resume ----------
@@ -77,8 +78,7 @@ async function boot() {
   for (const p of lastWithTeam?.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
   S.lastColours = matches.filter((m) => m.colours).sort((a, b) => b.createdAt - a.createdAt)[0]?.colours.us ?? null;
   const open = matches.filter((m) => m.status === 'live').sort((a, b) => b.createdAt - a.createdAt)[0];
-  if (open) showResume(open);
-  else showSetup();
+  showHome();
 }
 
 // Before throw-in (clock never started, nothing logged) the match details
@@ -91,8 +91,7 @@ function notStarted() {
 // editing: the current match (only before throw-in), else a new match.
 function showSetup(editing = null) {
   S.editingSetup = !!editing;
-  $('#savedRow').hidden = !!editing;
-  if (!editing) showSavedCount();
+  $('#setupMenu').hidden = !!editing;
   $('#setupTitle').textContent = editing ? 'Edit match' : 'New match';
   $('#setupSubmit').textContent = editing ? 'Save changes' : 'Start match';
   $('#setupBack').hidden = !editing;
@@ -231,7 +230,7 @@ function handleSetupClick(b) {
     saveSquadNow();
     renderSheet();
   } else if (d.sqExport !== undefined) download('squad_list.csv', squadToCsv(S.squad), 'text/csv');
-  else if (d.close !== undefined && S.sheet?.kind === 'squad') { closeSheet(); renderTeamPick(); }
+  else if (d.close !== undefined && S.sheet?.kind === 'squad') { closeSheet(); renderTeamPick(); if (!$('#home').hidden) showHome(); }
   else return false;
   return true;
 }
@@ -308,6 +307,7 @@ async function showSavedCount(note = '') {
   $('#savedCount').textContent = `${note}${note ? ' ' : ''}Saved on this device: ${n} match${n === 1 ? '' : 'es'}.`;
 }
 
+$('#seasonComp').addEventListener('change', () => showSeason());
 $('#importFiles').addEventListener('change', async (e) => {
   const picked = [...e.target.files];
   e.target.value = '';
@@ -336,23 +336,125 @@ $('#importFiles').addEventListener('change', async (e) => {
   }
   const parts = [`Imported ${added} match${added === 1 ? '' : 'es'}.`];
   if (skipped) parts.push(`${skipped} already here.`);
+  if (added) await showMatches();
   showSavedCount(parts.join(' '));
   banner(problems.length ? `Some files could not be read: ${problems.slice(0, 3).join('; ')}` : '');
 });
 
-async function showResume(meta) {
-  const events = await loadEvents(meta.id).catch(() => []);
-  $('#resumeText').textContent = `v ${meta.opposition}, ${meta.date}. ${activeEvents(events).length} events logged.`;
-  $('#resumeYes').onclick = () => {
-    S.meta = meta;
-    S.log = events;
-    startLive();
-  };
-  $('#resumeNo').onclick = () => {
-    persist(saveMatch({ ...meta, status: 'closed' }));
-    showSetup();
-  };
-  show('resume');
+// ---------- main menu, previous matches, season stats ----------
+async function savedMatches() {
+  const all = await loadMatches().catch(() => []);
+  return all.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt ?? 0) - (a.createdAt ?? 0));
+}
+
+async function showHome() {
+  S.meta = null; S.log = []; S.past = null;
+  banner('');
+  const all = await savedMatches();
+  const live = all.find((m) => m.status === 'live');
+  const done = all.filter((m) => m.status !== 'live');
+  $('#resumeBar').hidden = !live;
+  if (live) {
+    const n = activeEvents(await loadEvents(live.id).catch(() => [])).length;
+    $('#resumeText').textContent = ` v ${live.opposition || 'Opposition'}, ${live.date}. ${n} event${n === 1 ? '' : 's'} logged.`;
+    $('#resumeYes').onclick = async () => { S.meta = live; S.log = await loadEvents(live.id).catch(() => []); startLive(); };
+  }
+  $('#tileMatches').textContent = done.length ? `${done.length} saved on this iPad` : 'None saved yet';
+  $('#tileSquad').textContent = `${S.squad.length} players`;
+  $('#goNew').querySelector('small').textContent = live ? 'Ends the match in progress (it stays saved)' : 'Pick the team and start logging';
+  $('#homeSub').textContent = done.length ? `Last match: v ${done[0].opposition || '?'}, ${done[0].date}` : 'Gaelic football match stats';
+  const [c1, c2] = S.lastColours ?? CONFIG.TEAM_COLOURS;
+  $('#swHome').style.background = `linear-gradient(135deg, ${c1} 50%, ${c2} 50%)`;
+  show('home');
+}
+
+async function startNewFromHome() {
+  const live = (await savedMatches()).find((m) => m.status === 'live');
+  if (live) await saveMatch({ ...live, status: 'closed' }).catch(() => {});
+  showSetup();
+  show('setup');
+}
+
+async function showMatches() {
+  show('matches');
+  $('#matchList').innerHTML = '<p class="muted">Loading…</p>';
+  const done = (await savedMatches()).filter((m) => m.status !== 'live');
+  const rows = await Promise.all(done.map(async (m) => {
+    const r = matchResult(m, await loadEvents(m.id).catch(() => []));
+    return `<button class="match-row" data-past="${esc(m.id)}">
+      <span class="res ${r.result}">${r.result}</span>
+      <span class="mr-main"><b>v ${esc(m.opposition || '?')}</b><small>${esc(m.date)} · ${esc(m.competition || '')}${m.venue ? ` · ${esc(m.venue)}` : ''}</small></span>
+      <span class="mr-score">${formatScore(r.us)}<small>${formatScore(r.them)}</small></span></button>`;
+  }));
+  $('#matchList').innerHTML = rows.join('') || '<p class="muted">No matches saved on this iPad yet. Finished matches appear here, or import backups below.</p>';
+  showSavedCount();
+}
+
+async function openPast(id) {
+  const meta = (await loadMatches().catch(() => [])).find((m) => m.id === id);
+  if (!meta) return;
+  S.past = { meta, log: await loadEvents(id).catch(() => []) };
+  openSheet({ kind: 'past' });
+}
+
+function pastSheetHtml() {
+  const { meta, log } = S.past;
+  const sum = matchSummary(log, meta.tracked);
+  const r = matchResult(meta, log);
+  const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
+  const stat = (label, v) => `<div class="kpi"><small>${label}</small><b>${v}</b></div>`;
+  return `<h2>v ${esc(meta.opposition || '?')} <span class="res ${r.result}">${r.result}</span></h2>
+    <p class="muted">${esc(meta.date)} · ${esc(meta.competition || '')}${meta.venue ? ` · ${esc(meta.venue)}` : ''}${meta.imported ? ' · imported' : ''}</p>
+    <div class="kpis">${stat(US, formatScore(r.us))}${stat(esc(meta.opposition || 'Them'), formatScore(r.them))}
+      ${stat('Scores / attacks', `${frac(sum.attacks.conversion)} <small>${pct(sum.attacks.conversion)}</small>`)}
+      ${sum.kickoutsOurs ? stat('Our kickouts kept', `${frac(sum.kickoutsOurs.kept)} <small>${pct(sum.kickoutsOurs.kept)}</small>`) : ''}</div>
+    <h3>Save a file</h3>
+    <div class="export-list">${pick('half', 'Half-time report', 'PDF, 1st half')}${pick('full', 'Full-time report', 'PDF, whole match')}${pick('zip', 'Full match data', '.zip for the laptop and backup')}</div>
+    ${saveBoxHtml()}
+    <div class="row end"><button data-close>Close</button></div>`;
+}
+
+async function showSeason() {
+  show('season');
+  const comp = $('#seasonComp').value;
+  const done = (await savedMatches()).filter((m) => m.status !== 'live' && (!comp || m.competition === comp));
+  const matches = await Promise.all(done.map(async (meta) => ({ meta, log: await loadEvents(meta.id).catch(() => []) })));
+  const names = new Map(S.squad.map((p) => [p.id, surnameInitial(p.name)]));
+  for (const { meta } of matches) for (const p of meta.lineup ?? []) if (!names.has(p.playerId)) names.set(p.playerId, surnameInitial(p.name));
+  const s = seasonSummary(matches, names);
+  if (!s.played) { $('#seasonBody').innerHTML = '<p class="muted">No finished matches saved yet.</p>'; return; }
+  const kpi = (label, v, sub = '') => `<div class="kpi"><small>${label}</small><b>${v}</b>${sub ? `<small>${sub}</small>` : ''}</div>`;
+  const sc = (t) => `${t.goals}-${String(t.points).padStart(2, '0')}`;
+  $('#seasonBody').innerHTML = `
+    <div class="kpis">
+      ${kpi('Played', s.played, `W ${s.won} · D ${s.drawn} · L ${s.lost}`)}
+      ${kpi('Scored', sc(s.for), `${(s.for.total / s.played).toFixed(1)} per game`)}
+      ${kpi('Conceded', sc(s.against), `${(s.against.total / s.played).toFixed(1)} per game`)}
+      ${kpi('Scores / attacks', pct(s.conversion), `${frac(s.conversion)} · ${s.attacksPerGame} attacks a game`)}
+      ${kpi('Shots scored', pct(s.shooting), frac(s.shooting))}
+      ${kpi('Our kickouts kept', pct(s.kickoutsKept), frac(s.kickoutsKept))}
+      ${kpi('Their kickouts we won', pct(s.theirKickoutsWon), frac(s.theirKickoutsWon))}
+    </div>
+    <h3>Top scorers</h3>
+    <table class="stats-table scorers"><tr><th>Player</th><th>Goals</th><th>Points</th><th>Total</th></tr>
+      ${s.scorers.map((p) => `<tr><th>${esc(p.name)}</th><td>${p.goals}</td><td>${p.points}</td><td><b>${p.total}</b></td></tr>`).join('') || '<tr><td colspan="4" class="muted">No scorers recorded.</td></tr>'}</table>
+    <p class="muted small">Totals only. Trends over the season come from the laptop script.</p>`;
+}
+
+// Menu-level clicks (work with no match open).
+function handleHomeClick(b) {
+  const d = b.dataset;
+  if (b.id === 'goNew') startNewFromHome();
+  else if (b.id === 'goMatches') showMatches();
+  else if (b.id === 'goSquad') openSheet({ kind: 'squad' });
+  else if (b.id === 'goSeason') showSeason();
+  else if (d.home !== undefined) showHome();
+  else if (d.past) openPast(d.past);
+  else if (S.sheet?.kind === 'past' && d.pickFile) prepareFile(d.pickFile);
+  else if (S.sheet?.kind === 'past' && d.saveFile !== undefined) saveFile();
+  else if (S.sheet?.kind === 'past' && d.close !== undefined) { closeSheet(); showMatches(); }
+  else return false;
+  return true;
 }
 
 // ---------- logging ----------
@@ -716,7 +818,7 @@ function openSheet(sheet) {
   S.sheet = sheet;
   // Load the PDF maker as soon as a report button could be pressed, so the
   // save happens straight away on the tap (iPads refuse a save that comes late).
-  if (sheet.kind === 'export' || sheet.kind === 'half') loadJsPdf().catch(() => {});
+  if (sheet.kind === 'export' || sheet.kind === 'half' || sheet.kind === 'past') loadJsPdf().catch(() => {});
   renderSheet();
   if (!$('#sheet').open) $('#sheet').showModal();
 }
@@ -809,6 +911,8 @@ function renderSheet() {
       <p class="muted">Players on the pitch now.</p>
       <div class="formation scorer-pick">${rows}</div>
       <div class="row end"><button data-scorer-skip>Skip</button></div>`;
+  } else if (sh.kind === 'past') {
+    d.innerHTML = pastSheetHtml();
   } else if (sh.kind === 'export') {
     const pick = (kind, title, sub) => `<button class="${S.exportFile?.kind === kind ? 'on' : ''}" data-pick-file="${kind}"><b>${title}</b><small>${sub}</small></button>`;
     d.innerHTML = `<h2>Export</h2>
@@ -852,8 +956,11 @@ function loadJsPdf() {
 // must be ready before that tap.
 const FILE_LABELS = { half: 'Half-time report', full: 'Full-time report', zip: 'Full match data' };
 
-function matchSlug() {
-  return `${S.meta.date}_${(S.meta.opposition || 'match').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
+// The match being exported: the past match open in the list, else the live one.
+const exportCtx = () => (S.sheet?.kind === 'past' && S.past ? S.past : { meta: S.meta, log: S.log });
+
+function matchSlug(meta) {
+  return `${meta.date}_${(meta.opposition || 'match').replace(/[^a-z0-9]+/gi, '-').toLowerCase()}`;
 }
 
 async function prepareFile(kind) {
@@ -861,18 +968,19 @@ async function prepareFile(kind) {
   renderSheet();
   try {
     let name; let data; let type;
+    const ctx = exportCtx();
     if (kind === 'zip') {
-      const slug = matchSlug();
-      const meta = { ...S.meta, exportedAt: now() };
+      const slug = matchSlug(ctx.meta);
+      const meta = { ...ctx.meta, exportedAt: now() };
       data = zipFiles([
-        { name: `${slug}_events.csv`, text: eventsToCsv(S.log, CONFIG, S.meta.lineup ?? []) },
+        { name: `${slug}_events.csv`, text: eventsToCsv(ctx.log, CONFIG, ctx.meta.lineup ?? []) },
         { name: `${slug}_header.json`, text: JSON.stringify(matchHeader(meta), null, 2) },
       ]);
       name = `${slug}_match.zip`; type = 'application/zip';
     } else {
       const JsPDF = await loadJsPdf();
-      data = makeReportPdf(JsPDF, S.meta, S.log, kind, CONFIG).output('arraybuffer');
-      name = reportFileName(S.meta, kind, CONFIG); type = 'application/pdf';
+      data = makeReportPdf(JsPDF, ctx.meta, ctx.log, kind, CONFIG).output('arraybuffer');
+      name = reportFileName(ctx.meta, kind, CONFIG); type = 'application/pdf';
     }
     if (S.exportFile?.kind !== kind) return; // picked something else meanwhile
     S.exportFile = { kind, status: 'ready', name, data, type };
@@ -904,7 +1012,9 @@ function saveBoxHtml() {
 
 function markSaved(f, status) {
   f.status = status;
-  if (f.kind === 'zip') { S.meta = { ...S.meta, exportedAt: now() }; saveMeta(); }
+  if (f.kind !== 'zip') return;
+  if (S.sheet?.kind === 'past' && S.past) { S.past.meta = { ...S.past.meta, exportedAt: now() }; persist(saveMatch(S.past.meta)); }
+  else if (S.meta) { S.meta = { ...S.meta, exportedAt: now() }; saveMeta(); }
 }
 
 // Must run straight from the tap (no waiting before navigator.share).
@@ -938,6 +1048,7 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   if (handleSetupClick(b)) return;
+  if (handleHomeClick(b)) return;
   if (!S.meta) return;
   const d = b.dataset;
   const inSheet = !!b.closest('#sheet');
@@ -1025,7 +1136,7 @@ document.addEventListener('click', (e) => {
   else if (d.endMatch !== undefined) {
     if (!S.meta.exportedAt && !b.dataset.armed) { b.dataset.armed = '1'; b.textContent = 'Not exported. Tap again to end'; return; }
     S.meta = { ...S.meta, status: 'finished', clock: Clock.stop(S.meta.clock, now()) };
-    saveMeta(); closeSheet(); S.meta = null; S.log = []; showSetup();
+    saveMeta(); closeSheet(); showHome();
   }
 });
 

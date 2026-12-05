@@ -14,7 +14,7 @@
   <!-- Pre-match setup -->
   <section id="setup" class="screen setup" hidden>
     <form id="setupForm" class="card">
-      <h1 id="setupTitle">New match</h1>
+      <div class="list-head"><button type="button" class="back" id="setupMenu" data-home>‹ Menu</button><h1 id="setupTitle">New match</h1></div>
       <div class="grid2">
         <label>Opposition<input id="fOpp" required autocomplete="off"></label>
         <label>Date<input id="fDate" type="date" required></label>
@@ -48,23 +48,47 @@
       <div id="fModules" class="toggles"></div>
       <button class="primary big" type="submit" id="setupSubmit">Start match</button>
       <button class="big" type="button" id="setupBack" hidden>Back to match without saving</button>
+    </form>
+  </section>
+
+  <!-- Main menu -->
+  <section id="home" class="screen home" hidden>
+    <div class="home-wrap">
+      <header class="home-head">
+        <span class="swatch big" id="swHome"></span>
+        <div><h1>MSP Stats</h1><p class="muted" id="homeSub"></p></div>
+      </header>
+      <div id="resumeBar" class="resume-bar" hidden>
+        <div><b>Match in progress</b><span id="resumeText"></span></div>
+        <button id="resumeYes" class="primary">Resume</button>
+      </div>
+      <div class="tiles">
+        <button class="tile accent" id="goNew"><b>New match</b><small>Pick the team and start logging</small></button>
+        <button class="tile" id="goMatches"><b>Previous matches</b><small id="tileMatches"></small></button>
+        <button class="tile" id="goSquad"><b>Team list</b><small id="tileSquad"></small></button>
+        <button class="tile" id="goSeason"><b>Season stats</b><small>Totals across all saved matches</small></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Previous matches -->
+  <section id="matches" class="screen list-screen" hidden>
+    <div class="list-wrap">
+      <header class="list-head"><button class="back" data-home>‹ Menu</button><h1>Previous matches</h1></header>
+      <div id="matchList" class="match-list"></div>
       <div class="saved-row" id="savedRow">
         <span id="savedCount" class="muted"></span>
         <label class="btn-like">Import saved matches<input type="file" id="importFiles" accept=".zip,.csv,.json,application/zip" multiple class="vh"></label>
       </div>
-    </form>
+    </div>
   </section>
 
-  <!-- Resume after a crash / app closed -->
-  <section id="resume" class="screen setup" hidden>
-    <div class="card">
-      <h1>Resume match?</h1>
-      <p id="resumeText"></p>
-      <div class="row">
-        <button id="resumeYes" class="primary big">Resume</button>
-        <button id="resumeNo" class="big">Start a new match</button>
-      </div>
-      <p class="muted">Starting new keeps the old match saved on this device.</p>
+  <!-- Season stats -->
+  <section id="season" class="screen list-screen" hidden>
+    <div class="list-wrap">
+      <header class="list-head"><button class="back" data-home>‹ Menu</button><h1>Season stats</h1>
+        <select id="seasonComp" aria-label="Competition"><option value="">All competitions</option><option>League</option><option>Championship</option><option>Challenge</option></select></header>
+      <div id="seasonBody"></div>
     </div>
   </section>
 
