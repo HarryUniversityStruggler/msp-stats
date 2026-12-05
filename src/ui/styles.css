@@ -359,3 +359,70 @@ button.back { border: 0; background: rgba(0,0,0,.05); border-radius: 14px; min-h
 .kpi small { color: var(--muted); font-size: 13px; }
 .kpi b small { font-size: 13px; font-weight: 500; }
 .stats-table.scorers { width: 100%; background: var(--panel); border-radius: 18px; overflow: hidden; }
+
+/* ================================================================
+   Look v2: neutral and calm. Colour only where it means something:
+   green = score / pitch, red = miss, amber = needs attention.
+   Filled surfaces instead of outlines; squircle corners where the
+   browser supports them (rounded corners elsewhere).
+   ================================================================ */
+:root {
+  --bg: #f3f3f1;
+  --panel: #ffffff;
+  --fill: #ebebe8;
+  --fill-press: #dcdcd8;
+  --ink: #18181a;
+  --muted: #6a6a6e;
+  --line: #e1e1dd;
+  --bar: #1d1d20;
+  --neutral: #3a3a3e;
+  --num: ui-rounded, "SF Pro Rounded", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+button, input, select, textarea, .card, .sheet, .tile, .kpi, .match-row, .chip, .out, .pchip, .tp-slot, .tp-zone, .tp-field,
+.score-card, .save-box, .resume-bar, .stats-table, .zone-grid table, .mini-pitch, .squircle, .seg, .btn-like, .filebtn, .sub-panel { corner-shape: squircle; }
+@supports (corner-shape: squircle) {
+  button, input, select, .chip, .pchip { border-radius: 18px; }
+  .out { border-radius: 20px; }
+  .card, .sheet, .tile { border-radius: 36px; }
+  .kpi, .match-row, .save-box, .stats-table, .mini-pitch { border-radius: 28px; }
+}
+button { background: var(--fill); border-color: transparent; font-weight: 600; transition: transform .08s ease, background-color .12s ease; }
+button:active { transform: scale(.96); background-color: var(--fill-press); }
+button.primary { background: var(--ink); border-color: var(--ink); }
+button.primary:active { background: #000; }
+button.danger { background: #fbeceb; border-color: transparent; }
+button.link, button.back { background: none; }
+button.back { background: var(--fill); }
+input, select, textarea { background: var(--fill); border-color: transparent; }
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--ink); outline-offset: 1px; }
+input[type="color"] { background: none; padding: 2px; }
+.card, .sheet { box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 12px 32px rgba(0,0,0,.06); }
+.panel { border-left-color: transparent; box-shadow: -1px 0 0 var(--line); }
+
+/* Live screen */
+.topbar button { background: rgba(255,255,255,.08); border-color: transparent; }
+.topbar button:active { background: rgba(255,255,255,.18); }
+.topbar button.primary { background: #fff; color: var(--ink); }
+.score-card { background: rgba(255,255,255,.07); border-color: transparent; }
+.tabs button.on { background: var(--ink); border-color: var(--ink); }
+.chip.sub { border-color: #c4c4bf; border-style: dashed; }
+.chip.more { background: transparent; }
+.out.miss { background: #fff; }
+.out.neutral { background: var(--neutral); }
+.view-toggle.on { background: #fff !important; color: var(--ink) !important; border-color: #fff !important; }
+
+/* Numbers: rounded, bold, even widths */
+.clock .time, .score-card strong, .stats-score b, .kpi b, .mr-score, .res, .stats-table td, .zone-grid td, .squircle { font-family: var(--num); font-variant-numeric: tabular-nums; }
+.clock .time, .score-card strong, .kpi b { font-weight: 800; letter-spacing: -.01em; }
+
+/* Menu and lists */
+.tile.accent { background: var(--ink); }
+.resume-bar { background: #fff7dd; }
+.export-list button { background: var(--fill); }
+.export-list button.on { background: #fff; border-color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+.save-box { border-color: #cfcfca; }
+.save-box.good { border-color: var(--score); }
+.tp-field { background: #eef2ee; border-color: transparent; }
+.tp-zone { border-color: transparent; background: var(--fill); }
+.pchip { background: #fff; border-color: transparent; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.stats-table th, .stats-table td { border-bottom-color: var(--line); }
