@@ -426,3 +426,20 @@ input[type="color"] { background: none; padding: 2px; }
 .tp-zone { border-color: transparent; background: var(--fill); }
 .pchip { background: #fff; border-color: transparent; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
 .stats-table th, .stats-table td { border-bottom-color: var(--line); }
+
+/* No rubber-band bounce on iPad: the live and stats screens never move. */
+html, body { overscroll-behavior: none; }
+@media (min-width: 601px) {
+  .live.stats-on .stats-view { overflow: hidden; }
+  body:has(#live:not([hidden])) { position: fixed; inset: 0; overflow: hidden; }
+}
+
+/* Searchable pick-list (opposition, venue) */
+.combo { position: relative; }
+.combo-list { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px); max-height: 264px; overflow-y: auto; background: #fff; border-radius: 18px; corner-shape: squircle; box-shadow: 0 8px 28px rgba(0,0,0,.16); padding: 6px; font-weight: 500; }
+.combo-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 6px 0 12px; border-radius: 12px; cursor: pointer; }
+.combo-opt:active { background: var(--fill); }
+.combo-opt.add { font-weight: 700; }
+.combo-del { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: var(--muted); font-size: 14px; }
+.combo-del:active { background: var(--fill-press); color: var(--miss); }
+.combo-empty { padding: 10px 12px; }

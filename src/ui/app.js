@@ -8,7 +8,9 @@ import * as Clock from '../clock.js';
 import { matchSummary, formatScore, shotList, oppScore, lastScore } from '../stats/index.js';
 import { matchResult, seasonSummary } from '../stats/season.js';
 import { eventsToCsv, matchHeader } from '../csv.js';
-import { loadEvents, loadMatches, loadSquad, saveEvent, saveMatch, saveSquad } from '../db.js';
+import { loadEvents, loadListRecord, loadMatches, loadSquad, saveEvent, saveList, saveMatch, saveSquad } from '../db.js';
+import { addToList, isListed, removeFromList, searchList } from '../picklist.js';
+import { PRELOADED_LISTS } from '../preloaded-lists.js';
 import { matchesFromFiles, unzipFiles } from '../import.js';
 import { FORMATION_ROWS, fieldState, buildLineup, lineupEntry, lineupProblems, mergeSquad, parseSquadText, shortName, sortSquad, surnameInitial, normalizePicks, placePlayer, squadToCsv } from '../squad.js';
 import { createPitch } from './pitch-view.js';
@@ -24,6 +26,7 @@ const blankPending = () => ({ x: null, y: null, player: null, fromFree: false })
 
 const S = {
   meta: null,
+  lists: { opposition: [], venue: [] }, // saved teams and venues for the pick-lists
   log: [],
   mode: 'attack', // 'attack' | 'ours' | 'theirs'
   pending: blankPending(),
@@ -73,6 +76,16 @@ async function boot() {
   if (!S.squad.length) {
     S.squad = mergeSquad([], parseSquadText(PLACEHOLDER_SQUAD), newId);
     saveSquad(S.squad).catch(() => {});
+  }
+  for (const [id, field] of [['opposition', 'opposition'], ['venue', 'venue']]) {
+    const rec = await loadListRecord(id).catch(() => ({ items: [], preloaded: true }));
+    let items = rec.items;
+    if (!rec.preloaded) {
+      for (const name of PRELOADED_LISTS[id]) items = addToList(items, name);
+      for (const m of matches) items = addToList(items, m[field]);
+      saveList(id, items).catch(() => {});
+    }
+    S.lists[id] = items;
   }
   const lastWithTeam = matches.filter((m) => m.lineup?.length).sort((a, b) => b.createdAt - a.createdAt)[0];
   for (const p of lastWithTeam?.lineup ?? []) S.picks[p.playerId] = { role: p.role, number: p.number };
@@ -213,6 +226,44 @@ document.addEventListener('pointercancel', (e) => endDrag(e, true));
 
 const saveSquadNow = () => persist(saveSquad(S.squad));
 
+// ---------- searchable pick-lists (opposition, venue) ----------
+function rememberInList(id, name) {
+  if (!name || isListed(S.lists[id], name)) return;
+  S.lists[id] = addToList(S.lists[id], name);
+  persist(saveList(id, S.lists[id]));
+}
+
+function renderCombo(input) {
+  const box = input.nextElementSibling;
+  const id = input.dataset.list;
+  const q = input.value.trim();
+  const hits = searchList(S.lists[id], q).slice(0, 8);
+  const add = q && !isListed(S.lists[id], q) ? `<div class="combo-opt add" data-add="${esc(q)}">+ Add “${esc(q)}”</div>` : '';
+  box.innerHTML = hits.map((x) => `<div class="combo-opt" data-pick="${esc(x)}"><span>${esc(x)}</span><span class="combo-del" data-del="${esc(x)}" aria-label="Remove ${esc(x)}">✕</span></div>`).join('') + add
+    || `<div class="combo-empty muted">Type a name to add it</div>`;
+  box.hidden = false;
+}
+for (const input of document.querySelectorAll('[data-list]')) {
+  const box = input.nextElementSibling;
+  input.addEventListener('focus', () => renderCombo(input));
+  input.addEventListener('input', () => renderCombo(input));
+  input.addEventListener('blur', () => setTimeout(() => { box.hidden = true; }, 120));
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); box.hidden = true; input.blur(); } });
+  // pointerdown + preventDefault keeps the keyboard up while picking.
+  box.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    const id = input.dataset.list;
+    const del = e.target.closest('[data-del]');
+    const opt = e.target.closest('[data-pick],[data-add]');
+    if (del) { S.lists[id] = removeFromList(S.lists[id], del.dataset.del); persist(saveList(id, S.lists[id])); renderCombo(input); return; }
+    if (!opt) return;
+    if (opt.dataset.add) rememberInList(id, opt.dataset.add);
+    input.value = opt.dataset.pick ?? opt.dataset.add;
+    box.hidden = true;
+    input.blur();
+  });
+}
+
 // Setup-screen and squad-list clicks (these work before a match exists).
 function handleSetupClick(b) {
   const d = b.dataset;
@@ -272,6 +323,8 @@ $('#setupForm').addEventListener('submit', (e) => {
     camera: $('#fCam').value,
     tracked,
   };
+  rememberInList('opposition', details.opposition);
+  rememberInList('venue', details.venue);
   if (S.editingSetup && S.meta && notStarted()) {
     S.meta = { ...S.meta, ...details };
     S.editingSetup = false;
@@ -724,6 +777,10 @@ function renderStatsView() {
   if (!statsPitch) statsPitch = createPitch($('#statsPitch'), { onTap: () => {} });
   statsPitch.render({ dir: 'right', mode: 'attack', shots: shotList(S.log), kickouts: [], koTeam: 'ours', koZones: {}, pending: null });
   fitStats();
+  // Again once the shot map and fonts have settled (iPad can lay out late).
+  requestAnimationFrame(() => fitStats());
+  setTimeout(fitStats, 300);
+  document.fonts?.ready?.then(() => fitStats());
 }
 
 // Shrink each stats column just enough to fit the screen (no scrolling).
@@ -907,10 +964,14 @@ function renderSheet() {
     const chip = (n, p) => `<button class="chip ${p ? 'named' : ''}" data-scorer="${n}">${p ? nameTag(p) : n}</button>`;
     const slots = lineup.length ? fieldState(lineup, S.log).slots : null;
     const rows = FORMATION_ROWS.map((r) => `<div class="frow">${r.map((i) => (slots ? (slots[i - 1] ? chip(slots[i - 1].number, slots[i - 1]) : '<span class="chip empty"></span>') : chip(i))).join('')}</div>`).join('');
-    d.innerHTML = `<h2>Who scored the ${esc(EVENT_TYPES.attack.outcomes[ev.outcome].label.toLowerCase())}?</h2>
-      <p class="muted">Players on the pitch now.</p>
+    const def = EVENT_TYPES.attack.outcomes[ev.outcome];
+    const what = def.label.toLowerCase();
+    const noun = def.score ? 'score' : def.shot ? 'shot' : 'attack';
+    const ask = def.score ? `Who scored the ${esc(what)}?` : def.shot ? `Who took the shot? (${esc(what)})` : 'Who had the ball? (turnover)';
+    d.innerHTML = `<h2>${ask}</h2>
+      <p class="muted">Players on the pitch now. <b>Unsure</b> keeps the ${noun} and lists it at half time to fix.</p>
       <div class="formation scorer-pick">${rows}</div>
-      <div class="row end"><button data-scorer-skip>Skip</button></div>`;
+      <div class="row end"><button class="danger" data-scorer-cancel>Cancel ${noun}</button><button data-scorer-skip>Unsure</button></div>`;
   } else if (sh.kind === 'past') {
     d.innerHTML = pastSheetHtml();
   } else if (sh.kind === 'export') {
@@ -1080,8 +1141,8 @@ document.addEventListener('click', (e) => {
     const ev = logEvent({ type: 'attack', outcome: d.attack, player: p.player, x: p.x, y: p.y, fromFree: shot && p.fromFree });
     S.pending = blankPending();
     render();
-    // A score with no player picked: ask who scored (players on the pitch now).
-    if (EVENT_TYPES.attack.outcomes[d.attack].score && p.player == null) openSheet({ kind: 'scorer', id: ev.id });
+    // A shot with no player picked: ask who took it (players on the pitch now).
+    if (p.player == null && (shot || S.meta.tracked?.player_on_attacks !== false)) openSheet({ kind: 'scorer', id: ev.id });
   } else if (d.ko) {
     const [we, contest] = d.ko.split('-');
     logEvent({ type: 'kickout', team: S.mode, outcome: kickoutOutcome(S.mode, we === '1', contest), x: S.pending.x, y: S.pending.y });
@@ -1131,6 +1192,7 @@ document.addEventListener('click', (e) => {
     closeSheet();
     if (byId(id)) patchEvent(id, { player: n, playerId: playerIdFor(n) });
   } else if (d.scorerSkip !== undefined) { closeSheet();
+  } else if (d.scorerCancel !== undefined && S.sheet?.kind === 'scorer') { const id = S.sheet.id; closeSheet(); if (byId(id)) removeEvent(id);
   } else if (d.pickFile) { prepareFile(d.pickFile);
   } else if (d.saveFile !== undefined) { saveFile(); }
   else if (d.endMatch !== undefined) {

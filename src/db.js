@@ -2,7 +2,7 @@
 // Two stores: matches (match info + clock) and events (one row per event).
 
 const DB_NAME = 'msp-stats';
-const DB_VERSION = 2; // v2 added the squad store
+const DB_VERSION = 3; // v2 added the squad store, v3 the lists store (teams, venues)
 let dbPromise = null;
 
 function open() {
@@ -14,6 +14,7 @@ function open() {
         if (!db.objectStoreNames.contains('matches')) db.createObjectStore('matches', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('events')) db.createObjectStore('events', { keyPath: 'id' }).createIndex('matchId', 'matchId');
         if (!db.objectStoreNames.contains('squad')) db.createObjectStore('squad', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('lists')) db.createObjectStore('lists', { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -38,3 +39,8 @@ export const loadMatches = () => run('matches', 'readonly', (s) => s.getAll());
 export const loadSquad = () => run('squad', 'readonly', (s) => s.getAll());
 export const saveSquad = (players) => run('squad', 'readwrite', (s) => { s.clear(); players.forEach((p) => s.put(p)); });
 export const loadEvents = (matchId) => run('events', 'readonly', (s) => s.index('matchId').getAll(matchId));
+// Saved pick-lists: { id: 'opposition' | 'venue', items: [string] }
+// preloaded: true once the starting entries have been added (so removals stick).
+export const loadListRecord = (id) => run('lists', 'readonly', (s) => s.get(id)).then((r) => r ?? { id, items: [], preloaded: false });
+export const loadList = (id) => loadListRecord(id).then((r) => r.items);
+export const saveList = (id, items) => run('lists', 'readwrite', (s) => s.put({ id, items, preloaded: true }));
